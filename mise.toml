@@ -1,0 +1,10 @@
+[settings]
+idiomatic_version_file_enable_tools = ["python"]
+python.uv_venv_auto = "source"
+
+[hooks]
+postinstall = """
+uv sync --inexact --frozen --no-install-package auditwheel --no-sources-package auditwheel
+uv run --no-sync patch-package auditwheel==6.6.0
+uv sync --frozen
+"""

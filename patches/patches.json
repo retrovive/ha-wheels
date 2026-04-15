@@ -1,0 +1,62 @@
+{
+    "__CROSS_COMPILE_PACKAGES": [
+        "deebot-client",
+        "epaper-dithering",
+        "jiter",
+        "ormsgpack",
+        "pydantic-core",
+        "rpds-py",
+        "tibs"
+    ],
+    "auditwheel==6.6.0": {
+        "common": {
+            "patchFiles": [
+                "auditwheel-6.6.0-armv6-support.patch",
+                "auditwheel-6.6.0-cross-run.patch"
+            ]
+        }
+    },
+    "maturin==1.13.0": {
+        "common": {
+            "patchFiles": [
+                "maturin-1.13.0-armv6-support.patch"
+            ]
+        }
+    },
+    "aioesphomeapi": {
+        "common": {
+            "requirementSpecifiers": "aioesphomeapi @ git+https://github.com/esphome/aioesphomeapi@v{version}"
+        }
+    },
+    "charset-normalizer": {
+        "common": {
+            "env": [
+                "CHARSET_NORMALIZER_USE_MYPYC=1"
+            ]
+        }
+    },
+    "netifaces": {
+        "common": {
+            "env": [
+                "CFLAGS=$CFLAGS -Wno-error=int-conversion"
+            ]
+        }
+    },
+    "ijson": {
+        "common": {
+            "requirementSpecifiers": "ijson @ git+https://github.com/ICRAR/ijson@v{version}",
+            "env": [
+                "IJSON_EMBED_YAJL=1"
+            ]
+        }
+    },
+    "tomli": {
+        "common": {
+            "requirementSpecifiers": "tomli @ git+https://github.com/hukkin/tomli@{version}",
+            "env": [
+                "TOMLI_USE_MYPYC=1"
+            ],
+            "run": "pip install -r scripts/requirements.txt && python scripts/use_setuptools.py"
+        }
+    }
+}

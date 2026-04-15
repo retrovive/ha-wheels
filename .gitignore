@@ -1,0 +1,31 @@
+# Python-generated files
+__pycache__/
+*.py[cod]
+*.so
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv/
+
+# Pytest & Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Type checking and linting
+.ruff_cache/
+
+# uv
+.uv/
+
+# Environments & Secrets
+.env
+.env.*
+!.env.example
+
+# OS files
+.DS_Store
+Thumbs.db

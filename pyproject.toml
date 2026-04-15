@@ -1,0 +1,32 @@
+[project]
+name = "ha-wheels"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "aiohttp>=3.13.5",
+    "auditwheel==6.6.0",
+    "expandvars>=1.1.2",
+    "packaging>=26.0",
+    "pip>=26.0",
+    "unearth>=0.18.0",
+]
+
+[tool.uv.sources]
+auditwheel = { path = ".venv/lib/patched-packages/auditwheel" } # patch
+
+[project.scripts]
+build = "ha_wheels.build:main"
+resolver = "ha_wheels.resolver:main"
+patch-package = "ha_wheels.patch_package:main"
+
+[build-system]
+requires = ["uv_build>=0.11.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = ["pytest>=9.0.3"]

@@ -1,0 +1,32 @@
+diff --git a/src/target/legacy_py.rs b/src/target/legacy_py.rs
+--- a/src/target/legacy_py.rs
++++ b/src/target/legacy_py.rs
+@@ -64,5 +64,5 @@
+ ];
+ 
+ pub(super) static MUSLLINUX_ARCHES: &[&str] = &[
+-    "x86_64", "i686", "aarch64", "armv7l", "ppc64le", "s390x", "riscv64",
++    "x86_64", "i686", "aarch64", "armv6l", "armv7l", "ppc64le", "s390x", "riscv64",
+ ];
+
+diff --git a/src/auditwheel/musllinux-policy.json b/src/auditwheel/musllinux-policy.json
+--- a/src/auditwheel/musllinux-policy.json
++++ b/src/auditwheel/musllinux-policy.json
+@@ -20,6 +20,8 @@
+       },
+       "s390x": {
+       },
++      "armv6l": {
++      },
+       "armv7l": {
+       },
+       "riscv64": {
+@@ -43,6 +45,8 @@
+       },
+       "s390x": {
+       },
++      "armv6l": {
++      },
+       "armv7l": {
+       },
+       "riscv64": {

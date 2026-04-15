@@ -1,0 +1,76 @@
+diff --git a/src/auditwheel/architecture.py b/src/auditwheel/architecture.py
+--- a/src/auditwheel/architecture.py
++++ b/src/auditwheel/architecture.py
+@@ -12,5 +12,6 @@ class Architecture(Enum):
+ 
+     aarch64 = "aarch64"
++    armv6l = "armv6l"
+     armv7l = "armv7l"
+     i686 = "i686"
+     loongarch64 = "loongarch64"
+
+diff --git a/src/auditwheel/policy/__init__.py b/src/auditwheel/policy/__init__.py
+--- a/src/auditwheel/policy/__init__.py
++++ b/src/auditwheel/policy/__init__.py
+@@ -341,6 +341,7 @@ def _fixup_musl_libc_soname(
+             Architecture.aarch64: "libc.musl-aarch64.so.1",
+             Architecture.s390x: "libc.musl-s390x.so.1",
+             Architecture.ppc64le: "libc.musl-ppc64le.so.1",
++            Architecture.armv6l: "libc.musl-armhf.so.1",
+             Architecture.armv7l: "libc.musl-armv7.so.1",
+             Architecture.riscv64: "libc.musl-riscv64.so.1",
+             Architecture.loongarch64: "libc.musl-loongarch64.so.1",
+
+diff --git a/src/auditwheel/policy/musllinux-policy.json b/src/auditwheel/policy/musllinux-policy.json
+--- a/src/auditwheel/policy/musllinux-policy.json
++++ b/src/auditwheel/policy/musllinux-policy.json
+@@ -20,6 +20,8 @@
+       },
+       "s390x": {
+       },
++      "armv6l": {
++      },
+       "armv7l": {
+       },
+       "riscv64": {
+@@ -43,6 +45,8 @@
+       },
+       "s390x": {
+       },
++      "armv6l": {
++      },
+       "armv7l": {
+       },
+       "riscv64": {
+
+diff --git a/src/auditwheel/wheel_abi.py b/src/auditwheel/wheel_abi.py
+--- a/src/auditwheel/wheel_abi.py
++++ b/src/auditwheel/wheel_abi.py
+@@ -22,11 +22,11 @@
+ from auditwheel.lddtree import DynamicExecutable, ldd
+ from auditwheel.libc import Libc
+ from auditwheel.policy import ExternalReference, Policy, WheelPolicies
++from auditwheel.architecture import Architecture
+ 
+ if TYPE_CHECKING:
+     from collections.abc import Mapping
+ 
+-    from auditwheel.architecture import Architecture
+ 
+ log = logging.getLogger(__name__)
+ 
+@@ -102,7 +102,13 @@
+                 if architecture is None:
+                     log.info("setting architecture to %s", elf_arch.value)
+                     architecture = elf_arch
+-                elif elf_arch != architecture.baseline:
++                elif (
++                    elf_arch != architecture.baseline
++                    and not (
++                        architecture.baseline == Architecture.armv6l
++                        and elf_arch == Architecture.armv7l
++                    )
++                ):
+                     shared_libraries_with_invalid_machine.append(so_name)
+                     log.warning("ignoring: %s with %s architecture", so_name, elf_arch)
+                     continue
