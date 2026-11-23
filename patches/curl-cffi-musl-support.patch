@@ -1,0 +1,83 @@
+diff --git a/scripts/build-curl-impersonate-musl b/scripts/build-curl-impersonate-musl
+new file mode 100755
+--- /dev/null
++++ b/scripts/build-curl-impersonate-musl
+@@ -0,0 +1,24 @@
++#!/bin/sh
++set -exo pipefail
++
++SCRIPT_DIR=$(dirname "$0")
++cd $SCRIPT_DIR
++
++SOURCE_DIR=../curl-impersonate
++mkdir -p $SOURCE_DIR
++
++VERSION=$(awk -F'"' '/^__version__/ {print $2}' ./build.py)
++git clone -b v$VERSION --depth 1 https://github.com/lexiforest/curl-impersonate $SOURCE_DIR
++
++cd $SOURCE_DIR
++BUILD_DIR="../curl-impersonate-build"
++mkdir -p "$BUILD_DIR/install"
++
++BUILD_ARGS="-DCMAKE_INSTALL_PREFIX=$BUILD_DIR/install \
++-DCURL_CA_PATH=/etc/ssl/certs \
++-DCURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt"
++
++make prepare-libidn2 BUILD_DIR="$BUILD_DIR"
++make build BUILD_DIR="$BUILD_DIR" CMAKE_CONFIGURE_ARGS="$BUILD_ARGS"
++make checkbuild BUILD_DIR="$BUILD_DIR" CMAKE_CONFIGURE_ARGS="$BUILD_ARGS"
++make install-strip BUILD_DIR="$BUILD_DIR" CMAKE_CONFIGURE_ARGS="$BUILD_ARGS"
+
+diff --git a/libs.json b/libs.json
+--- a/libs.json
++++ b/libs.json
+@@ -146,5 +146,49 @@
+         "libc": "gnu",
+         "obj_name": "libcurl-impersonate.a",
+         "arch": "loongarch64"
++    },
++    {
++        "system": "Linux",
++        "machine": "i686",
++        "pointer_size": 32,
++        "libdir": "./curl-impersonate-build/install/lib",
++        "sysname": "linux",
++        "link_type": "static",
++        "libc": "musl",
++        "obj_name": "libcurl-impersonate.a",
++        "arch": "i386"
++    },
++    {
++        "system": "Linux",
++        "machine": "armv6l",
++        "pointer_size": 32,
++        "libdir": "./curl-impersonate-build/install/lib",
++        "sysname": "linux",
++        "link_type": "static",
++        "libc": "musl",
++        "obj_name": "libcurl-impersonate.a",
++        "arch": "arm"
++    },
++    {
++        "system": "Linux",
++        "machine": "armv7l",
++        "pointer_size": 32,
++        "libdir": "./curl-impersonate-build/install/lib",
++        "sysname": "linux",
++        "link_type": "static",
++        "libc": "musl",
++        "obj_name": "libcurl-impersonate.a",
++        "arch": "arm"
++    },
++    {
++        "system": "Linux",
++        "machine": "armv8l",
++        "pointer_size": 64,
++        "libdir": "./curl-impersonate-build/install/lib",
++        "sysname": "linux",
++        "link_type": "static",
++        "libc": "musl",
++        "obj_name": "libcurl-impersonate.a",
++        "arch": "arm"
+     }
+ ]

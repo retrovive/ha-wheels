@@ -31,8 +31,17 @@
     "charset-normalizer": {
         "common": {
             "env": [
-                "CHARSET_NORMALIZER_USE_MYPYC=1"
+                "CHARSET_NORMALIZER_USE_MYPYC=1",
+                "CHARSET_NORMALIZER_USE_CYTHON=1"
             ]
+        }
+    },
+    "curl-cffi": {
+        "common": {
+            "patchFiles": [
+                "curl-cffi-musl-support.patch"
+            ],
+            "run": "./scripts/build-curl-impersonate-musl"
         }
     },
     "netifaces": {
