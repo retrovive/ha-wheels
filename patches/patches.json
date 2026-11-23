@@ -8,18 +8,18 @@
         "rpds-py",
         "tibs"
     ],
-    "auditwheel==6.6.0": {
+    "auditwheel==6.8.2": {
         "common": {
             "patchFiles": [
-                "auditwheel-6.6.0-armv6-support.patch",
-                "auditwheel-6.6.0-cross-run.patch"
+                "auditwheel-6.8.2-armv6-support.patch",
+                "auditwheel-6.8.2-cross-run.patch"
             ]
         }
     },
-    "maturin==1.13.0": {
+    "maturin==1.16.0": {
         "common": {
             "patchFiles": [
-                "maturin-1.13.0-armv6-support.patch"
+                "maturin-1.16.0-armv6-support.patch"
             ]
         }
     },

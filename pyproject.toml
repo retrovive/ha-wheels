@@ -5,13 +5,16 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "aiohttp>=3.13.5",
-    "auditwheel==6.6.0",
+    "aiohttp>=3.14.5",
+    "auditwheel==6.8.2",
     "expandvars>=1.1.2",
-    "packaging>=26.0",
-    "pip>=26.0",
-    "unearth>=0.18.0",
+    "packaging>=26.3",
+    "pip>=26.3",
+    "unearth>=0.19.0",
 ]
+
+[dependency-groups]
+dev = ["pytest>=9.2.0", "pytest-cov>=7.1.0", "ruff>=0.17.3", "ty>=0.0.98"]
 
 [tool.uv.sources]
 auditwheel = { path = ".venv/lib/patched-packages/auditwheel" } # patch
@@ -22,11 +25,20 @@ resolver = "ha_wheels.resolver:main"
 patch-package = "ha_wheels.patch_package:main"
 
 [build-system]
-requires = ["uv_build>=0.11.0"]
+requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 88
+src = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
-[dependency-groups]
-dev = ["pytest>=9.0.3"]
+[tool.coverage.run]
+source = ["src/ha_wheels"]
+branch = true
+parallel = true
+
+[tool.coverage.report]
+show_missing = true

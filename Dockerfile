@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 ARG \
-    ALPINE_VERSION=3.23 \
+    ALPINE_VERSION=3.24 \
     PYTHON_VERSION=3.14
 
 ARG \
@@ -104,9 +104,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=src/ha_wheels/patch_package.py,target=src/ha_wheels/patch_package.py \
     --mount=type=bind,source=src/ha_wheels/utils.py,target=src/ha_wheels/utils.py \
     uv sync --inexact --frozen --no-install-project --no-install-package auditwheel --no-sources-package auditwheel && \
-    uv run --no-project .venv/bin/python -m src.ha_wheels.patch_package auditwheel==6.6.0 && \
+    uv run --no-project .venv/bin/python -m src.ha_wheels.patch_package auditwheel==6.8.2 && \
     if [ "${CROSS_COMPILE}" = "1" ]; then \
-    uv run --no-project .venv/bin/python -m src.ha_wheels.patch_package maturin==1.13.0; \
+    uv run --no-project .venv/bin/python -m src.ha_wheels.patch_package maturin==1.16.0; \
     fi && \
     uv sync --frozen --no-install-project
 

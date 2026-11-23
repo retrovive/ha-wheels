@@ -5,6 +5,6 @@ python.uv_venv_auto = "source"
 [hooks]
 postinstall = """
 uv sync --inexact --frozen --no-install-package auditwheel --no-sources-package auditwheel
-uv run --no-sync patch-package auditwheel==6.6.0
+uv run --no-sync patch-package auditwheel==6.8.2
 uv sync --frozen
 """

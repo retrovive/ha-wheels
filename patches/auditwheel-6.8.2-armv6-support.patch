@@ -1,9 +1,10 @@
 diff --git a/src/auditwheel/architecture.py b/src/auditwheel/architecture.py
 --- a/src/auditwheel/architecture.py
 +++ b/src/auditwheel/architecture.py
-@@ -12,5 +12,6 @@ class Architecture(Enum):
+@@ -12,6 +12,7 @@ class Architecture(Enum):
  
      aarch64 = "aarch64"
+     arm64_v8a = "arm64_v8a"  # Android
 +    armv6l = "armv6l"
      armv7l = "armv7l"
      i686 = "i686"
@@ -46,8 +47,8 @@ diff --git a/src/auditwheel/policy/musllinux-policy.json b/src/auditwheel/policy
 diff --git a/src/auditwheel/wheel_abi.py b/src/auditwheel/wheel_abi.py
 --- a/src/auditwheel/wheel_abi.py
 +++ b/src/auditwheel/wheel_abi.py
-@@ -22,11 +22,11 @@
- from auditwheel.lddtree import DynamicExecutable, ldd
+@@ -23,11 +23,11 @@ from auditwheel.genericpkgctx import InGenericPkgCtx
+ from auditwheel.lddtree import DynamicExecutable, DynamicLibrary, ld_paths_from_arg, ldd
  from auditwheel.libc import Libc
  from auditwheel.policy import ExternalReference, Policy, WheelPolicies
 +from auditwheel.architecture import Architecture
@@ -59,7 +60,7 @@ diff --git a/src/auditwheel/wheel_abi.py b/src/auditwheel/wheel_abi.py
  
  log = logging.getLogger(__name__)
  
-@@ -102,7 +102,13 @@
+@@ -167,7 +167,13 @@ def get_wheel_elfdata(
                  if architecture is None:
                      log.info("setting architecture to %s", elf_arch.value)
                      architecture = elf_arch

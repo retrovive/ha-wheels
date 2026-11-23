@@ -11,7 +11,7 @@ diff --git a/src/auditwheel/main.py b/src/auditwheel/main.py
  
  
  def main() -> int | None:
-@@ -36,11 +37,33 @@
+@@ -32,11 +33,33 @@
      )
      sub_parsers = p.add_subparsers(metavar="command", dest="cmd")
  
