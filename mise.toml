@@ -1,3 +1,7 @@
+[tools]
+uv = "0.13.7"
+act = "0.2.91"
+
 [settings]
 idiomatic_version_file_enable_tools = ["python"]
 python.uv_venv_auto = "source"
@@ -7,4 +11,36 @@ postinstall = """
 uv sync --inexact --frozen --no-install-package auditwheel --no-sources-package auditwheel
 uv run --no-sync patch-package auditwheel==6.8.2
 uv sync --frozen
+"""
+
+[task_templates.act]
+run = "act"
+
+[tasks.act]
+extends = "act"
+description = "act"
+raw_args = true
+interactive = true
+
+[tasks."act:run"]
+extends = "act"
+description = "Run GitHub Actions locally"
+usage = """
+arg "<event>" help="Workflow event name (e.g. workflow_dispatch)"
+arg "<workflow>" help="Workflow filename (e.g. build.yml)"
+flag "-i --inputs <json>" help="Inline JSON input string"
+flag "--action <action>" help="Event type"
+flag "--payload <payload>" help="Client payload"
+arg "[rest]" var=#true
+"""
+run = """
+act $usage_event -W .github/workflows/${usage_workflow} \
+-e /dev/stdin <<EOF
+    {
+      "inputs": ${usage_inputs:-"{}"}, 
+      "action": "${usage_action:-}",
+      "client_payload": ${usage_payload:-"{}"}
+    }
+EOF
+${usage_rest}
 """

@@ -1,0 +1,6 @@
+-P ubuntu-latest=catthehacker/ubuntu:act-24.04@sha256:0a8bf96155bd55a1df2a1da1a788263fa026acee0ab56171afa81a3c0a6ed62f
+-P ubuntu-24.04=catthehacker/ubuntu:act-24.04@sha256:60f22c80dfa0a57f9e0a7b6f47c2b2f85a32edee1bf59430f56072f907149b4e
+-P ubuntu-24.04-arm=catthehacker/ubuntu:act-24.04@sha256:0a8bf96155bd55a1df2a1da1a788263fa026acee0ab56171afa81a3c0a6ed62f
+--artifact-server-path $TMPDIR/act-artifacts
+--env GITHUB_REPOSITORY=_owner/repo
+--env GITHUB_REPOSITORY_OWNER=_owner
