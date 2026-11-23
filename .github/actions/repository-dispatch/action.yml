@@ -1,0 +1,27 @@
+name: "Repository Dispatch"
+description: ""
+
+inputs:
+  event-type:
+    description: 'A custom webhook event name.'
+    required: true
+  payload:
+    required: false
+
+runs:
+  using: "composite"
+  steps:
+    - name: Repository Dispatch
+      if: ${{ !env.ACT }}
+      uses: peter-evans/repository-dispatch@v4
+      with:
+        event-type: ${{ inputs.event-type }}
+        client-payload: '{"caller": ${{ toJson(github) }}, "payload": ${{ inputs.payload }} }'
+
+    - name: Repository Dispatch (Local)
+      if: ${{ env.ACT }}
+      shell: bash
+      run: |
+        PAYLOAD_JSON='{ "caller": '$(echo '${{ toJson(github) }}' | jq -c '{ "run_id": .run_id }')', "payload": ${{ inputs.payload }} }'
+
+        echo "[repository-dispatch] run command: mise act:run repository_dispatch <workflow> --action ${{ inputs.event-type }} --payload '$PAYLOAD_JSON'"

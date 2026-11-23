@@ -1,0 +1,112 @@
+name: Deploy package index
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check running Build workflows
+        id: active-builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          WORKFLOW_ID=build.yml
+          RUNNING=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_ID}/runs?status=in_progress&per_page=100" \
+            --jq '.workflow_runs | length')
+            
+          echo "running=$RUNNING" >> "$GITHUB_OUTPUT"
+
+      - name: Finalize
+        if: ${{ steps.active-builds.outputs.running != '0' }}
+        run: |
+          echo "Other workflows are still running. Exiting."
+          exit 0
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Get Release Data
+        id: release-assets
+        uses: actions/github-script@v9
+        with:
+          script: | # js
+            const fs = require("fs")
+
+            const release = await github.rest.repos.getLatestRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+            });
+
+            const assets = (await github.paginate(
+              github.rest.repos.listReleaseAssets,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                release_id: release.data.id,
+                per_page: 100,
+              }
+            )).map(asset => ({ name: asset.name, url: asset.browser_download_url + '#' + asset.digest.replace(':', '=') }));
+
+            // assuming the output variable limit is not exceeded
+            const wheelAssets = JSON.stringify(assets.map(a => a.name.endsWith(".whl") ? a : null).filter(Boolean));
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `wheel_assets=${wheelAssets}\n`);
+
+      - name: Download wheels.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          GH_PAGES_URL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url')
+          WHEELS_JSON_URL="$GH_PAGES_URL/__wheels.json"
+
+          curl -fsSL $WHEELS_JSON_URL -o ./output/wheels.json
+
+      - name: Update Wheels.json
+        shell: python
+        run: | # py
+          # script dependencies:
+          #   packaging
+
+          import json
+          from pathlib import Path
+          from packaging.utils import parse_wheel_filename
+
+          wheels_json_path = Path("./output/wheels.json")
+          wheels = {k: set(v) for k, v in json.loads(wheels_json_path.read_text()).items()}
+
+          wheel_assets = json.loads(${{ toJSON(steps.release-assets.outputs.wheel_assets) }})
+          for wheel_asset in wheel_assets:
+              name, _, _, _ = parse_wheel_filename(wheel_asset["name"])
+              wheels.setdefault(name, set()).add(wheel_asset["url"])
+
+          wheels_json_path.write_text(json.dumps(wheels, default=list, sort_keys=True), encoding="utf-8")
+
+      - name: Build
+        uses: ./.github/actions/pep503-build
+        with:
+          wheels: ./output/wheels.json
+          path: ./output/dist
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload Pages artifact
+        if: success()
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./output/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

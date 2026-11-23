@@ -1,0 +1,31 @@
+name: Build PEP 503 index
+description: Generate a static PEP 503 package index from a JSON wheel mapping
+
+inputs:
+  wheels:
+    required: true
+    description: |
+      Path to a JSON file mapping package names to wheel URLs, for example:
+      {
+        "my-package": [
+          "https://example.com/my_package-1.0-py3-none-any.whl#sha256=xxx",
+          "https://example.com/my_package-1.1-py3-none-any.whl#sha256=xxx"
+        ],
+        "another-package": [
+          "https://example.com/another_package-2.0-py3-none-any.whl#sha256=xxx",
+          "https://example.com/another_package-2.1-py3-none-any.whl#sha256=xxx"
+        ]
+      }
+  path:
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install Hono
+      shell: bash
+      run: npm install --no-save --prefix "${{ github.action_path }}" hono@4.13
+
+    - name: Generate static index
+      shell: bash
+      run: node "${{ github.action_path }}/index.ts" "${{ inputs.wheels }}" "${{ inputs.path }}"

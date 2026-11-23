@@ -1,0 +1,181 @@
+name: Build wheels
+
+on:
+  repository_dispatch:
+    types: [build]
+  workflow_dispatch:
+    inputs:
+      requirement-specifiers:
+        description: "Simple space-separated list of packages (e.g., 'numpy==2.5.2 pandas==2.3.3')."
+        type: string
+      platforms:
+        type: string
+        required: false
+        default: "linux/arm/v7,linux/arm/v6,linux/386"
+      python:
+        type: string
+        required: false
+        default: "3.14"
+        
+      release:
+        type: boolean
+        required: false
+        default: true
+      disable-cache:
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  prepare:
+    if: ${{ inputs.requirement-specifiers || github.event.client_payload.caller.run_id }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      matrix: ${{ steps.setup-matrix.outputs.matrix }}
+    steps:
+      - name: Download via Artifact ID
+        if: ${{ github.event.client_payload.caller.run_id }}
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ github.event.client_payload.payload.artifact-id }}
+          run-id: ${{ github.event.client_payload.caller.run_id }}
+          github-token: ${{ github.token }}
+          path: resolver-output/
+          merge-multiple: true
+
+      - name: Setup matrix
+        id: setup-matrix
+        shell: node {0}
+        run: | # js
+          import fs from 'fs';
+          import path from "path";
+
+          const requirementsPath = path.join("resolver-output", "requirements.txt");
+          const reqirementSpecifiers = "${{ inputs.requirement-specifiers }}";
+          const packages = fs.existsSync(requirementsPath) ? (fs.readFileSync(requirementsPath, 'utf8')).split("\n").filter(l => !l.startsWith("#")).filter(Boolean) : reqirementSpecifiers.split(" ").filter(Boolean);
+
+          const platforms = "${{ inputs.platforms || github.event.client_payload.payload.platforms }}".split(",");
+          const pythonVersions = "${{ inputs.python || github.event.client_payload.payload.python }}".split(",");
+          const matrix = { include: [] };
+
+          for(const pkg of packages) {
+            for(const platform of platforms) {
+              for (const python of pythonVersions) {
+                switch (platform) {
+                  case "linux/arm64":
+                    matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04-arm" });
+                    break;
+                  case "linux/arm/v7": 
+                    matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04-arm" }); 
+                    break;
+                  case "linux/arm/v6": 
+                    matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04-arm" }); 
+                    break;
+                  case "linux/386": 
+                    matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04" }); 
+                    break;
+                }
+              }
+            }
+          }
+
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\n`);
+
+  build:
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Compute build arguments
+        id: build-arguments
+        run: | # shell
+          CROSS_COMPILE_PACKAGES=$(jq -r '.__CROSS_COMPILE_PACKAGES // [] | join(" ")' patches/patches.json)
+
+          CROSS_COMPILE=0
+          for item in $CROSS_COMPILE_PACKAGES; do
+            case "${{ matrix.package }}" in
+              "$item" | "$item"==*) CROSS_COMPILE=1; break ;;
+            esac
+          done
+
+          echo "cross_compile=${CROSS_COMPILE}" >> "$GITHUB_OUTPUT"
+
+      - name: Build with build target
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          platforms: ${{ matrix.platform }}
+          target: build
+          build-args: |
+            REQUIREMENT_SPECIFIERS=${{ matrix.package }}
+            CROSS_COMPILE=${{ steps.build-arguments.outputs.cross_compile }}
+          outputs: type=local,dest=./build-output
+          no-cache: ${{ !!inputs.disable-cache }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+          DOCKER_BUILD_SUMMARY: false
+
+      - name: Get latest release tag
+        id: release-tag
+        if: ${{ success() && github.event_name == 'repository_dispatch' || inputs.release }}
+        uses: actions/github-script@v9
+        with:
+          script: | # js
+            const { data: release } = await github.rest.repos.getLatestRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo
+            });
+
+            core.setOutput('tag', release.tag_name);
+
+      - name: Update GitHub Release
+        if: ${{ success() && github.event_name == 'repository_dispatch' || inputs.release }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.release-tag.outputs.tag }}
+          name: ${{ steps.release-tag.outputs.tag }}
+          body: ${{ steps.release-tag.outputs.tag }}
+          files: build-output/*
+          fail_on_unmatched_files: true
+
+      - name: Report build failure
+        if: failure()
+        run: |
+          echo "fail"
+          exit 1
+
+  dispatch-deploy:
+    needs: build
+    if: ${{ inputs.release }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Deploy
+        uses: ./.github/actions/workflow-dispatch
+        with:
+          workflow: deploy.yml

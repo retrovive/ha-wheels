@@ -1,0 +1,109 @@
+name: Check
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Latest Release
+        id: current-release
+        uses: actions/github-script@v9
+        continue-on-error: true
+        with:
+          script: | # js
+            const { data: release } = await github.rest.repos.getLatestRelease({
+               owner: context.repo.owner,
+               repo: context.repo.repo,
+             });
+
+            core.setOutput('id', release.id);
+            core.setOutput('tag_name', release.tag_name);
+
+      - name: Read release asset metadata
+        id: release-asset-metadata
+        uses: actions/github-script@v9
+        with:
+          script: | # js
+            const releaseId = "${{ steps.current-release.outputs.id }}"
+            if(!releaseId) return;
+
+            const metaAsset = (await github.paginate(
+               github.rest.repos.listReleaseAssets,
+               {
+                 owner: context.repo.owner,
+                 repo: context.repo.repo,
+                 release_id: releaseId,
+                 per_page: 100,
+               }
+             )).find(a => a.name === "meta.json");
+
+            core.setOutput('meta_json_url', metaAsset?.url);
+
+      - name: Prepare release outputs
+        id: release-metadata
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          REPO="home-assistant/core"
+          LATEST_VERSION=$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/releases/latest" \
+            | jq -r '.tag_name')
+
+          META_JSON_URL=${{ steps.release-asset-metadata.outputs.meta_json_url }}
+          META_JSON='{}'
+          if [ -n "$META_JSON_URL" ]; then
+              META_JSON=$(curl -fsSL \
+                  -H "Authorization: Bearer $GITHUB_TOKEN" \
+                  -H "Accept: application/octet-stream" \
+                  "$META_JSON_URL")
+          fi
+
+          META_JSON=$(echo "$META_JSON" | jq -r 'if type == "string" then fromjson else . end')
+          PROCESSED_VERSION=$(echo "$META_JSON" | jq -r '.ha_version')
+
+          mkdir -p ./output
+          echo "$META_JSON" | jq --arg version "$LATEST_VERSION" \
+              '.ha_version = $version' > ./output/meta.json
+            
+          echo "version=$LATEST_VERSION" >> $GITHUB_OUTPUT
+
+          if [ $LATEST_VERSION == $PROCESSED_VERSION ]; then
+            echo "should_skip=true" >> $GITHUB_OUTPUT
+          fi
+
+          # YYYY.MM
+          TAG=$(date +'%Y.%m')
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        if: ${{ inputs.force || steps.release-metadata.outputs.should_skip != 'true' }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.release-metadata.outputs.tag }}
+          name: ${{ steps.release-metadata.outputs.tag }}
+          body: ${{ steps.release-metadata.outputs.tag }}
+          files: |
+            ./output/meta.json
+
+      - name: Check out repository
+        if: ${{ inputs.force || steps.release-metadata.outputs.should_skip != 'true' }}
+        uses: actions/checkout@v4
+
+      - name: Resolver Dispatch
+        if: ${{ inputs.force || steps.release-metadata.outputs.should_skip != 'true' }}
+        uses: ./.github/actions/workflow-dispatch
+        with:
+          workflow: resolver.yml
+          inputs: '{ "ha-version": "${{ steps.release-metadata.outputs.version }}" }'
