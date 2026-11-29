@@ -1,49 +1,40 @@
 # syntax=docker/dockerfile:1
 
 ARG \
-    ALPINE_VERSION=3.24 \
-    PYTHON_VERSION=3.14
+	ALPINE_VERSION=3.24 \
+	PYTHON_VERSION=3.14
 
 ARG \
-    BUILDPLATFORM \
-    TARGETPLATFORM \
-    TARGETARCH \
-    TARGETVARIANT \
-    QEMU_CPU
+	BUILDPLATFORM \
+	TARGETPLATFORM \
+	TARGETARCH \
+	TARGETVARIANT \
+	QEMU_CPU
 
 ARG CROSS_COMPILE=0
 
 FROM python:${PYTHON_VERSION}-alpine${ALPINE_VERSION} AS base-0
 
 ARG \
-    TARGETARCH \
-    TARGETVARIANT \
-    QEMU_CPU
-
-RUN --mount=type=cache,target=/var/cache/apk \
-    apk add -U \
-    util-linux
+	TARGETARCH \
+	TARGETVARIANT \
+	QEMU_CPU
 
 RUN <<EOF
 cat <<SCRIPT > /usr/local/bin/arch-exec
 #!/bin/sh
+set -e
+
+run32() {
+	linux32 true 2>/dev/null && exec linux32 "\$@"
+	exec "\$@"
+}
+
 case "${TARGETARCH}${TARGETVARIANT}" in
-  armv7)
-    export _PYTHON_HOST_PLATFORM="linux-armv7l"
-    setarch linux32 "\$@" 2>/dev/null || exec "\$@"
-    ;;
-  armv6)
-    export _PYTHON_HOST_PLATFORM="linux-armv6l"
-    export QEMU_CPU=arm1176
-    setarch linux32 "\$@" 2>/dev/null || exec "\$@"
-    ;;
-  386)
-    export _PYTHON_HOST_PLATFORM="linux-i686"
-    setarch linux32 "\$@" 2>/dev/null || exec "\$@"
-    ;;
-  *)
-    exec "\$@"
-    ;;
+	armv7) 	export _PYTHON_HOST_PLATFORM="linux-armv7l"; run32 "\$@" ;;
+	armv6)	export _PYTHON_HOST_PLATFORM="linux-armv6l" QEMU_CPU=arm1176; run32 "\$@" ;;
+	386)	export _PYTHON_HOST_PLATFORM="linux-i686"; run32 "\$@" ;;
+	*)	 	exec "\$@" ;;
 esac
 
 SCRIPT
@@ -52,20 +43,20 @@ EOF
 SHELL ["/usr/local/bin/arch-exec", "/bin/sh", "-exo", "pipefail", "-c"]
 FROM --platform=$BUILDPLATFORM python:${PYTHON_VERSION}-alpine${ALPINE_VERSION} AS base-1
 ARG \
-    CROSS_COMPILE
+	CROSS_COMPILE
 
 SHELL ["/bin/sh", "-exo", "pipefail", "-c"]
 FROM base-${CROSS_COMPILE} AS base
 
 ARG \
-    TARGETPLATFORM \
-    TARGETARCH \
-    TARGETVARIANT
+	TARGETPLATFORM \
+	TARGETARCH \
+	TARGETVARIANT
 
 ARG UV_VERSION=""
 
 ARG PIP_EXTRA_INDEX_URL \
-    UV_EXTRA_INDEX_URL
+	UV_EXTRA_INDEX_URL
 
 # https://github.com/astral-sh/python-build-standalone/issues/229
 ENV UV_NO_MANAGED_PYTHON=true
@@ -85,10 +76,10 @@ ENV UV_LINK_MODE=copy
 ENV UV_NO_DEV=1
 
 RUN --mount=type=cache,target=/var/cache/apk \
-    apk add -U \
-    git patch ca-certificates curl bash \
-    # auditwheel
-    patchelf
+	apk add -U \
+	git patch ca-certificates curl bash coreutils \
+	# auditwheel
+	patchelf
 
 RUN curl -LsSf https://astral.sh/uv/${UV_VERSION}/install.sh | sh
 
@@ -97,66 +88,59 @@ ENV PATH="/root/.local/bin:$PATH"
 WORKDIR /app
 
 RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=cache,target=/root/.cache/pip \
-    --mount=type=bind,source=uv.lock,target=uv.lock \
-    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    --mount=type=bind,source=patches,target=patches \
-    --mount=type=bind,source=src/ha_wheels/patch_package.py,target=src/ha_wheels/patch_package.py \
-    --mount=type=bind,source=src/ha_wheels/utils.py,target=src/ha_wheels/utils.py \
-    uv sync --inexact --frozen --no-install-project --no-install-package auditwheel --no-sources-package auditwheel && \
-    uv run --no-project .venv/bin/python -m src.ha_wheels.patch_package auditwheel==6.8.2 && \
-    if [ "${CROSS_COMPILE}" = "1" ]; then \
-    uv run --no-project .venv/bin/python -m src.ha_wheels.patch_package maturin==1.16.0; \
-    fi && \
-    uv sync --frozen --no-install-project
+	--mount=type=cache,target=/root/.cache/pip \
+	--mount=type=bind,source=uv.lock,target=uv.lock \
+	--mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+	uv venv --system-site-packages && \
+	uv sync --frozen --no-install-project --no-install-package auditwheel --no-sources-package auditwheel
 
-FROM base-0 AS resolver-builder
+FROM base AS resolver-run
 
 WORKDIR /app
 COPY . /app
 RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=cache,target=/root/.cache/pip \
-    uv sync --locked
+	--mount=type=cache,target=/root/.cache/pip \
+	uv sync --frozen --no-install-package auditwheel --no-sources-package auditwheel
 
 ARG \
-    HA_VERSION \
-    REFERENCE_WHEELS_URL \
-    CACHED_WHEELS_URL
+	HA_VERSION \
+	REFERENCE_WHEELS_URL=https://wheels.home-assistant.io/musllinux/ \
+	CACHED_WHEELS_URL
 
 ARG REQUIREMENTS_FILE=requirements.txt
 
 RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=cache,target=/root/.cache/pip \
-    uv run resolver -o out/${REQUIREMENTS_FILE} --ha-version=${HA_VERSION} --reference-wheels-url=${REFERENCE_WHEELS_URL} --cached-wheels-url=${CACHED_WHEELS_URL}
+	--mount=type=cache,target=/root/.cache/pip \
+	uv run --no-sync resolver -o /app/out/${REQUIREMENTS_FILE} --ha-version=${HA_VERSION} --reference-wheels-url=${REFERENCE_WHEELS_URL} --cached-wheels-url=${CACHED_WHEELS_URL}
 
 FROM scratch AS resolver
 
 ARG REQUIREMENTS_FILE=requirements.txt
-COPY --from=resolver-builder /app/out/${REQUIREMENTS_FILE} /${REQUIREMENTS_FILE}
+COPY --from=resolver-run /app/out/${REQUIREMENTS_FILE} /${REQUIREMENTS_FILE}
 
 FROM base AS builder
 
 RUN --mount=type=cache,target=/var/cache/apk \
-    apk add -U \
-    build-base cmake linux-headers pkgconf \
-    autoconf automake ninja cargo \
-    python3-dev cython libffi-dev \
-    xz-dev bzip2-dev \
-    # cryptography
-    openssl-dev openssl-libs-static \
-    # pillow, aiokafka
-    zlib-dev \
-    # av
-    ffmpeg-dev \
-    # pyyaml
-    yaml-dev \
-    # lxml
-    libxml2-dev libxslt-dev \
-    # scipy, numpy, pandas
-    gfortran openblas-dev lapack-dev \
-    # pillow
-    freetype-dev fribidi-dev lcms2-dev libimagequant-dev libjpeg-turbo-dev \
-    libpng-dev libwebp-dev libxcb-dev openjpeg-dev tiff-dev
+	apk add -U \
+	build-base cmake linux-headers pkgconf \
+	autoconf automake ninja cargo \
+	python3-dev cython libffi-dev \
+	xz-dev bzip2-dev \
+	# cryptography
+	openssl-dev openssl-libs-static \
+	# pillow, aiokafka
+	zlib-dev \
+	# av
+	ffmpeg-dev \
+	# pyyaml
+	yaml-dev \
+	# lxml
+	libxml2-dev libxslt-dev \
+	# scipy, numpy, pandas
+	gfortran openblas-dev lapack-dev \
+	# pillow
+	freetype-dev fribidi-dev lcms2-dev libimagequant-dev libjpeg-turbo-dev \
+	libpng-dev libwebp-dev libxcb-dev openjpeg-dev tiff-dev
 
 RUN --mount=type=cache,target=/var/cache/apk <<EOF
 if [ "${CROSS_COMPILE}" = "1" ]; then
@@ -167,34 +151,62 @@ EOF
 
 RUN <<EOF
 if [ "${CROSS_COMPILE}" = "1" ]; then
-    rustup-init -y \
-            --default-toolchain stable \
-            && . "$HOME/.cargo/env" \
-            && rustc --version \
-            && cargo --version
+	rustup-init -y \
+			--default-toolchain stable \
+			&& . "$HOME/.cargo/env" \
+			&& rustc --version \
+			&& cargo --version
 fi
 EOF
 
+RUN --mount=type=cache,target=/root/.cache/uv \
+	--mount=type=cache,target=/root/.cache/pip \
+	uv pip install --system Cython setuptools setuptools-rust mypy
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+	--mount=type=cache,target=/root/.cache/pip \
+	--mount=type=bind,source=uv.lock,target=uv.lock \
+	--mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+	--mount=type=bind,source=patches,target=patches \
+	--mount=type=bind,source=src/ha_wheels/patch_package.py,target=src/ha_wheels/patch_package.py \
+	--mount=type=bind,source=src/ha_wheels/utils.py,target=src/ha_wheels/utils.py \
+	uv run --no-project .venv/bin/python -m src.ha_wheels.patch_package auditwheel==6.8.2 && \
+	if [ "${CROSS_COMPILE}" = "1" ]; then \
+		uv run --no-project .venv/bin/python -m src.ha_wheels.patch_package maturin==1.16.0; \
+	fi
+
+ENV MATURIN_PATCHED_DIR="/app/.venv/lib/patched-packages/maturin"
+RUN --mount=type=cache,target=/root/.cache \
+	--mount=type=cache,target=/root/.cargo/registry \
+	--mount=type=cache,target=/root/.cargo/git \
+	--mount=type=cache,target=${MATURIN_PATCHED_DIR}/target \
+	if [ "${CROSS_COMPILE}" = "1" ]; then \
+		uv pip install --system "maturin @ file://${MATURIN_PATCHED_DIR}"; \
+	fi
+
+ENV WHEEL_PLATFORM_PREFIX="musllinux_1_2"
+ENV REQUIRE_CYTHON=1
 RUN <<EOF
 if [ "${CROSS_COMPILE}" = "1" ]; then
-    case "${TARGETARCH}${TARGETVARIANT}" in
-        armv7)
-            ZIG_ARGS="-target arm-linux-musleabihf -mcpu=generic+v7a"
-            RUST_TARGET="armv7-unknown-linux-musleabihf"
-            ;;
-        armv6)
-            ZIG_ARGS="-target arm-linux-musleabihf -mcpu=arm1176jzf_s"
-            RUST_TARGET="arm-unknown-linux-musleabihf"
-            ;;
-        386)
-            ZIG_ARGS="-target x86-linux-musl"
-            RUST_TARGET="i686-unknown-linux-musl"
-            ;;
-        *)
-            ZIG_ARGS="-target $(uname -m)-linux-musl"
-            RUST_TARGET=$(rustc -vV | awk '/^host:/ {print $2}' | sed 's/-alpine-/-unknown-/')
-            ;;
-    esac
+	. "$HOME/.cargo/env"
+	case "${TARGETARCH}${TARGETVARIANT}" in
+		armv7)
+			ZIG_ARGS="-target arm-linux-musleabihf -mcpu=generic+v7a"
+			RUST_TARGET="armv7-unknown-linux-musleabihf"
+			;;
+		armv6)
+			ZIG_ARGS="-target arm-linux-musleabihf -mcpu=arm1176jzf_s"
+			RUST_TARGET="arm-unknown-linux-musleabihf"
+			;;
+		386)
+			ZIG_ARGS="-target x86-linux-musl"
+			RUST_TARGET="i686-unknown-linux-musl"
+			;;
+		*)
+			ZIG_ARGS="-target $(uname-m)-linux-musl"
+			RUST_TARGET=$(rustc -vV | awk '/^host:/ {print $2}' | sed 's/-alpine-/-unknown-/')
+			;;
+	esac
 
     printf '#!/bin/sh\nexec cargo-zigbuild zig cc -- %s "$@"\n' "${ZIG_ARGS}" > /usr/local/bin/zig-cc
     printf '#!/bin/sh\nexec cargo-zigbuild zig c++ -- %s "$@"\n' "${ZIG_ARGS}" > /usr/local/bin/zig-cxx
@@ -211,7 +223,7 @@ if [ "${CROSS_COMPILE}" = "1" ]; then
 
 	cat <<-EOT > /usr/local/bin/with-target
 		#!/bin/sh
-		[ -f "\$HOME/.cargo/env" ] && . "\$HOME/.cargo/env"
+		. "\$HOME/.cargo/env"
 		export RUST_TARGET="${RUST_TARGET}"
 
 		export CARGO_TARGET_${UPPER}_LINKER="/usr/local/bin/zig-cc"
@@ -233,29 +245,21 @@ fi
 chmod +x /usr/local/bin/with-target
 EOF
 
-RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=cache,target=/root/.cache/pip \
-    uv pip install Cython setuptools setuptools-rust mypy
-
 WORKDIR /app
 COPY . /app
 RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=cache,target=/root/.cache/pip \
-    uv sync --locked
-
-ENV WHEEL_PLATFORM_PREFIX="musllinux_1_2"
-ENV REQUIRE_CYTHON=1
+	--mount=type=cache,target=/root/.cache/pip \
+	uv sync --locked
 
 ARG \
-    REQUIREMENT_SPECIFIERS \
-    REQUIREMENTS_FILE
+	REQUIREMENT_SPECIFIERS \
+	REQUIREMENTS_FILE
 
 RUN --mount=type=cache,target=/root/.cache \
-    with-target uv run build "${REQUIREMENT_SPECIFIERS:-}" -r=${REQUIREMENTS_FILE:-} -w wheelhouse
+	with-target uv run --no-sync build "${REQUIREMENT_SPECIFIERS:-}" -r=${REQUIREMENTS_FILE:-} -w /app/wheelhouse
 
 FROM scratch AS build
 COPY --from=builder /app/wheelhouse /
-
-FROM alpine${ALPINE_VERSION} AS default_target
+FROM alpine:${ALPINE_VERSION} AS default_target
 
 RUN echo "ERROR: You must explicitly specify a target stage! (e.g., --target resolver)" >&2 && exit 1
