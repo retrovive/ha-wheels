@@ -72,7 +72,7 @@ diff --git a/libs.json b/libs.json
 +    {
 +        "system": "Linux",
 +        "machine": "armv8l",
-+        "pointer_size": 64,
++        "pointer_size": 32,
 +        "libdir": "./curl-impersonate-build/install/lib",
 +        "sysname": "linux",
 +        "link_type": "static",
