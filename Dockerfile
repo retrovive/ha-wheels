@@ -120,11 +120,20 @@ COPY --from=resolver-run /app/out/${REQUIREMENTS_FILE} /${REQUIREMENTS_FILE}
 
 FROM base AS builder
 
+ENV TARGET_SYSROOT=/sysroot
 RUN --mount=type=cache,target=/var/cache/apk \
-	apk add -U \
-	build-base cmake linux-headers pkgconf \
-	autoconf automake ninja cargo \
-	python3-dev cython libffi-dev \
+	case "${TARGETARCH}${TARGETVARIANT}" in \
+	amd64)			TARGET_ARCH="x86_64" ;; \
+	arm64|arm64v8)	TARGET_ARCH="aarch64" ;; \
+	armv7)			TARGET_ARCH="armv7" ;; \
+	armv6)			TARGET_ARCH="armhf" ;; \
+	386)			TARGET_ARCH="x86" ;; \
+	*)				echo "Unsupported arch: ${TARGETARCH}${TARGETVARIANT}"; exit 1 ;; \
+	esac && \
+	HOST_TOOLS="build-base cmake linux-headers pkgconf \
+	autoconf automake ninja \
+	cython gfortran" && \
+	TARGET_LIBS="musl-dev python3-dev libffi-dev \
 	xz-dev bzip2-dev \
 	# cryptography
 	openssl-dev openssl-libs-static \
@@ -137,17 +146,20 @@ RUN --mount=type=cache,target=/var/cache/apk \
 	# lxml
 	libxml2-dev libxslt-dev \
 	# scipy, numpy, pandas
-	gfortran openblas-dev lapack-dev \
-	# pillow
+	openblas-dev lapack-dev \
+	# pillow
 	freetype-dev fribidi-dev lcms2-dev libimagequant-dev libjpeg-turbo-dev \
-	libpng-dev libwebp-dev libxcb-dev openjpeg-dev tiff-dev
-
-RUN --mount=type=cache,target=/var/cache/apk <<EOF
-if [ "${CROSS_COMPILE}" = "1" ]; then
-    apk add -U \
-    rustup zig cargo-zigbuild 
-fi
-EOF
+	libpng-dev libwebp-dev libxcb-dev openjpeg-dev tiff-dev" && \
+	if [ "${CROSS_COMPILE}" = "1" ]; then \
+		HOST_TOOLS="${HOST_TOOLS} rustup zig cargo-zigbuild" && \
+		apk add -U ${HOST_TOOLS} && \
+		apk add --root "${TARGET_SYSROOT}" --arch ${TARGET_ARCH} --initdb \
+		--keys-dir "/usr/share/apk/keys/${TARGET_ARCH}" --repositories-file /etc/apk/repositories --no-scripts \
+		-U ${TARGET_LIBS}; \
+	else \
+		HOST_TOOLS="${HOST_TOOLS} cargo" && \
+		apk add -U ${HOST_TOOLS} ${TARGET_LIBS}; \
+	fi
 
 RUN <<EOF
 if [ "${CROSS_COMPILE}" = "1" ]; then
@@ -161,7 +173,13 @@ EOF
 
 RUN --mount=type=cache,target=/root/.cache/uv \
 	--mount=type=cache,target=/root/.cache/pip \
-	uv pip install --system Cython setuptools setuptools-rust mypy
+	uv pip install --system Cython
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+	--mount=type=cache,target=/root/.cache/pip \
+	if [ "${CROSS_COMPILE}" = "1" ]; then \
+		uv pip install --system wheel setuptools setuptools-rust setuptools-scm cffi mypy crossenv; \
+	fi
 
 RUN --mount=type=cache,target=/root/.cache/uv \
 	--mount=type=cache,target=/root/.cache/pip \
@@ -189,53 +207,96 @@ ENV REQUIRE_CYTHON=1
 RUN <<EOF
 if [ "${CROSS_COMPILE}" = "1" ]; then
 	. "$HOME/.cargo/env"
+
+    HOST_RUST_TARGET=$(rustc -vV | awk '/^host:/ {print $2}' | sed 's/-alpine-/-unknown-/')
 	case "${TARGETARCH}${TARGETVARIANT}" in
 		armv7)
 			ZIG_ARGS="-target arm-linux-musleabihf -mcpu=generic+v7a"
 			RUST_TARGET="armv7-unknown-linux-musleabihf"
+			WHEEL_ARCH="armv7l"
 			;;
 		armv6)
 			ZIG_ARGS="-target arm-linux-musleabihf -mcpu=arm1176jzf_s"
 			RUST_TARGET="arm-unknown-linux-musleabihf"
+			WHEEL_ARCH="armv6l"
 			;;
 		386)
 			ZIG_ARGS="-target x86-linux-musl"
 			RUST_TARGET="i686-unknown-linux-musl"
+			WHEEL_ARCH="i686"
 			;;
 		*)
 			ZIG_ARGS="-target $(uname-m)-linux-musl"
-			RUST_TARGET=$(rustc -vV | awk '/^host:/ {print $2}' | sed 's/-alpine-/-unknown-/')
+			RUST_TARGET="${HOST_RUST_TARGET}"
+			WHEEL_ARCH="$(uname-m)"
 			;;
 	esac
 
-    printf '#!/bin/sh\nexec cargo-zigbuild zig cc -- %s "$@"\n' "${ZIG_ARGS}" > /usr/local/bin/zig-cc
-    printf '#!/bin/sh\nexec cargo-zigbuild zig c++ -- %s "$@"\n' "${ZIG_ARGS}" > /usr/local/bin/zig-cxx
-    printf '#!/bin/sh\nexec cargo-zigbuild zig ar "$@"\n' > /usr/local/bin/zig-ar
-    chmod +x /usr/local/bin/zig-cc /usr/local/bin/zig-cxx /usr/local/bin/zig-ar
+	PY_VER=$(python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
+
+	MUSL_LD=$(ls ${TARGET_SYSROOT}/lib/ld-musl-*.so.1 2>/dev/null | head -n 1)
+
+	printf '#!/bin/sh\nexec cargo-zigbuild zig cc -- %s %s "$@"\n' "${ZIG_ARGS}" "${MUSL_LD:+-Wl,$MUSL_LD}" > /usr/local/bin/zig-cc
+	printf '#!/bin/sh\nexec cargo-zigbuild zig c++ -- %s %s "$@"\n' "${ZIG_ARGS}" "${MUSL_LD:+-Wl,$MUSL_LD}" > /usr/local/bin/zig-cxx
+	printf '#!/bin/sh\nexec cargo-zigbuild zig ar "$@"\n' > /usr/local/bin/zig-ar
+	chmod +x /usr/local/bin/zig-cc /usr/local/bin/zig-cxx /usr/local/bin/zig-ar
 
 	UPPER=$(echo "${RUST_TARGET}" | tr '[:lower:]-' '[:upper:]_')
 	LOWER=$(echo "${RUST_TARGET}" | tr '-' '_')
 
-    PYTHON_INTERPRETER=$(readlink -f "$(command -v python3)")
+	cat <<-'EOT' > /usr/local/bin/install-build-deps
+		#!/usr/bin/env python3
+		import ast, configparser, subprocess, sys, tomllib; from pathlib import Path as P
+		d = P(sys.argv[1] if len(sys.argv) > 1 else ".")
+		r = tomllib.loads((d / "pyproject.toml").read_text()).get("build-system", {}).get("requires", []) if (d / "pyproject.toml").is_file() else []
+		if (d / "setup.cfg").is_file(): c = configparser.ConfigParser(interpolation=None); c.read(d / "setup.cfg"); r += [l.strip() for l in c.get("options", "setup_requires", fallback="").splitlines() if l.strip()]
+		if (d / "setup.py").is_file(): r += [e.value for n in ast.walk(ast.parse((d / "setup.py").read_text())) if isinstance(n, ast.Call) for k in n.keywords if k.arg == "setup_requires" and isinstance(k.value, (ast.List, ast.Tuple)) for e in k.value.elts if isinstance(e, ast.Constant)]
+		if r: subprocess.check_call(["uv", "pip", "install", "--system", *dict.fromkeys(r)])
+	EOT
+	chmod +x /usr/local/bin/install-build-deps
 
-    PIP_BUILD_CONSTRAINT=$(mktemp)
-    printf "maturin @ file:///app/.venv/lib/patched-packages/maturin" > "${PIP_BUILD_CONSTRAINT}"
+    python -m crossenv \
+		--system-site-packages \
+		--cc=/usr/local/bin/zig-cc \
+		--cxx=/usr/local/bin/zig-cxx \
+		--ar=/usr/local/bin/zig-ar \
+		--machine="${WHEEL_ARCH}" \
+		--env="CC=/usr/local/bin/zig-cc" \
+		--env="CXX=/usr/local/bin/zig-cxx" \
+		--env="AR=/usr/local/bin/zig-ar" \
+		--env="CFLAGS=-isystem ${TARGET_SYSROOT}/usr/include/python${PY_VER}" \
+		--env="CXXFLAGS=-isystem ${TARGET_SYSROOT}/usr/include/python${PY_VER}" \
+		"${TARGET_SYSROOT}/usr/bin/python${PY_VER}" .venv
+	CROSSENV_PYTHON_BIN=".venv/cross/bin/python"
 
 	cat <<-EOT > /usr/local/bin/with-target
 		#!/bin/sh
 		. "\$HOME/.cargo/env"
-		export RUST_TARGET="${RUST_TARGET}"
 
+		export MATURIN_PEP517_ARGS="--target ${RUST_TARGET} --auditwheel repair --compatibility \$WHEEL_PLATFORM_PREFIX -i python${PY_VER}"
+		export PIP_NO_BUILD_ISOLATION="0"
+		export HA_WHEELS_PREBUILD_CMD="rustup target add ${RUST_TARGET} && install-build-deps ."
+		export PIP_WHEEL_SYS_EXECUTABLE="${CROSSENV_PYTHON_BIN}"
+		export WHEEL_ARCH="${WHEEL_ARCH}"
+		export AUDITWHEEL_PLAT="${WHEEL_PLATFORM_PREFIX}_${WHEEL_ARCH}"
+		export AUDITWHEEL_LD_LIBRARY_PATH="${TARGET_SYSROOT}/usr/lib:${TARGET_SYSROOT}/lib"
+
+		export CARGO="cargo-zigbuild"
 		export CARGO_TARGET_${UPPER}_LINKER="/usr/local/bin/zig-cc"
-		export CC_${LOWER}="/usr/local/bin/zig-cc"
-		export CXX_${LOWER}="/usr/local/bin/zig-cxx"
-		export AR_${LOWER}="/usr/local/bin/zig-ar"
+		export CARGO_BUILD_TARGET="${RUST_TARGET}"
+		export TARGET_SYSROOT="${TARGET_SYSROOT}"
 
-        export PIP_BUILD_CONSTRAINT="${PIP_BUILD_CONSTRAINT}"
-        export HA_WHEELS_PREBUILD_CMD="command -v rustup >/dev/null 2>&1 && rustup target add ${RUST_TARGET}"
+		export PYO3_CROSS_LIB_DIR="${TARGET_SYSROOT}/usr/lib"
+		export PYO3_CROSS_INCLUDE_DIR="${TARGET_SYSROOT}/usr/include/python${PY_VER}"
+		export PKG_CONFIG_ALLOW_CROSS="1"
+		export PKG_CONFIG_SYSROOT_DIR="${TARGET_SYSROOT}"
+		export PKG_CONFIG_PATH="${TARGET_SYSROOT}/usr/lib/pkgconfig:${TARGET_SYSROOT}/usr/share/pkgconfig"
+		export HOST_CC="gcc"
+		export HOST_CXX="g++"
 
-        export MATURIN_PEP517_ARGS="--target ${RUST_TARGET} --auditwheel repair --compatibility \$WHEEL_PLATFORM_PREFIX --interpreter ${PYTHON_INTERPRETER}"
-        export HA_WHEELS_SKIP_AUDITWHEEL_MATURIN="1"
+		export OPENSSL_DIR="${TARGET_SYSROOT}/usr"
+		export OPENSSL_LIB_DIR="${TARGET_SYSROOT}/usr/lib"
+		export OPENSSL_INCLUDE_DIR="${TARGET_SYSROOT}/usr/include"
 	EOT
 	printf '%s\n' 'exec "$@"' >> /usr/local/bin/with-target
 else

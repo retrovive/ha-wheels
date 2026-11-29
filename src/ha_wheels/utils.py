@@ -4,7 +4,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import tomllib
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -132,26 +131,6 @@ def pip_download_unpack(requirement: Requirement | str, source_dir: Path | str) 
     return finder.download_and_unpack(result.best.link, source_dir)
 
 
-def get_build_backend(project_dir: str | Path = ".", normalized: bool = False) -> str:
-    pyproject = Path(project_dir) / "pyproject.toml"
-    if not pyproject.is_file():
-        return "setuptools.build_meta:__legacy__"
-
-    data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    build_system = data.get("build-system")
-
-    if not build_system:
-        return "setuptools.build_meta:__legacy__"
-
-    build_backend = build_system.get("build-backend", "setuptools.build_meta")
-
-    if normalized:
-        normalized_backend = re.sub(r"[^a-zA-Z0-9]", "_", build_backend).upper()
-        return normalized_backend
-
-    return build_backend
-
-
 def get_target_platform(env=os.environ) -> str:
     target_platform = env.get("TARGETPLATFORM")
     if target_platform:
@@ -177,16 +156,6 @@ def get_target_platform(env=os.environ) -> str:
         arch = machine
 
     return f"linux/{arch}"
-
-
-DOCKER_PLATFORM_TO_WHEEL_ARCH = {
-    "linux/amd64": "x86_64",
-    "linux/arm64": "aarch64",
-    "linux/arm64/v8": "aarch64",
-    "linux/arm/v7": "armv7l",
-    "linux/arm/v6": "armv6l",
-    "linux/386": "i686",
-}
 
 
 async def fetch_text(session: ClientSession, url: str) -> str:

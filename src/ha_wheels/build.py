@@ -1,7 +1,6 @@
 import argparse
 import json
 import os
-import shutil
 import sys
 import tempfile
 from operator import itemgetter
@@ -9,7 +8,6 @@ from pathlib import Path
 from typing import TypedDict
 
 from expandvars import expand
-from packaging.utils import parse_wheel_filename
 
 from .patch_package import (
     PATCHES_JSON_PATH,
@@ -17,9 +15,7 @@ from .patch_package import (
     resolve_patch_config,
 )
 from .utils import (
-    DOCKER_PLATFORM_TO_WHEEL_ARCH,
     compiled_requirements_pattern,
-    get_build_backend,
     get_target_platform,
     pip_compile,
     pip_download_unpack,
@@ -30,7 +26,6 @@ from .utils import (
 class BuildGroup(TypedDict):
     requirements: list[str]
     build_env: dict[str, str]
-    skip_auditwheel: bool
 
 
 class BuildContext(TypedDict):
@@ -55,8 +50,8 @@ def build(
         requirement_specifiers,
     )
 
-    for requirements, build_env, skip_auditwheel in map(
-        itemgetter("requirements", "build_env", "skip_auditwheel"),
+    for requirements, build_env in map(
+        itemgetter("requirements", "build_env"),
         context["builds"],
     ):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -67,7 +62,7 @@ def build(
             requirements_arg = ["-r", str(requirements_path)]
 
             run_cmd(
-                sys.executable,
+                build_env.get("PIP_WHEEL_SYS_EXECUTABLE", sys.executable),
                 "-m",
                 "pip",
                 "wheel",
@@ -81,59 +76,15 @@ def build(
                 print_output=True,
             )
 
-            wheels = list(raw_wheel_dir_path.glob("*.whl"))
-            if not wheels:
-                raise RuntimeError("Failed to generate any .whl files.")
-
-            target_platform = get_target_platform(env=build_env)
-            target_wheel_arch = DOCKER_PLATFORM_TO_WHEEL_ARCH.get(target_platform)
-            skip_auditwheel = skip_auditwheel or (
-                # non-linux
-                target_platform == "unknown"
-            )
-
-            for wheel in wheels:
-                name, version, _, tags = parse_wheel_filename(wheel.name)
-
-                if len(tags) == 1 and next(iter(tags)).platform == "any":
-                    raise ValueError(
-                        f"{name}=={version} was built as a pure-Python package."
-                    )
-                elif not skip_auditwheel and (
-                    not target_wheel_arch
-                    or not any(tag.platform.endswith(target_wheel_arch) for tag in tags)
-                ):
-                    platforms = ", ".join(tag.platform for tag in tags)
-                    raise ValueError(
-                        f"{name}=={version} architecture mismatch: expected "
-                        f"({target_wheel_arch}), but wheel supports '{platforms}'."
-                    )
-                elif (
-                    skip_auditwheel
-                    and (
-                        wheel_platform_prefix := build_env.get("WHEEL_PLATFORM_PREFIX")
-                    )
-                    and not any(wheel_platform_prefix in tag.platform for tag in tags)
-                ):
-                    platforms = ", ".join(sorted({tag.platform for tag in tags}))
-                    raise ValueError(
-                        f"Cannot skip auditwheel for '{wheel.name}': expected a '{wheel_platform_prefix}' "
-                        f"platform tag, but found '{platforms}'."
-                    )
-
-                if skip_auditwheel:
-                    shutil.copy2(wheel, wheel_dir)
-                else:
-                    run_cmd(
-                        "auditwheel",
-                        "repair",
-                        "--arch",
-                        target_wheel_arch or "",
-                        str(wheel),
-                        "--wheel-dir",
-                        str(wheel_dir),
-                        print_output=True,
-                    )
+            for wheel in raw_wheel_dir_path.glob("*.whl"):
+                run_cmd(
+                    "auditwheel",
+                    "repair",
+                    str(wheel),
+                    "--wheel-dir",
+                    str(wheel_dir),
+                    print_output=True,
+                )
 
 
 def get_build_context(
@@ -156,7 +107,6 @@ def get_build_context(
     bulk_group: BuildGroup = {
         "requirements": [],
         "build_env": build_env_common,
-        "skip_auditwheel": False,
     }
     context: BuildContext = {"builds": []}
 
@@ -187,7 +137,6 @@ def get_build_context(
             requirement = modified_specifiers.format(version=version)
 
         env_run = build_env.get("HA_WHEELS_PREBUILD_CMD")
-        build_backend = None
 
         if run or env_run:
             with tempfile.TemporaryDirectory(delete=False) as tmp_dir:
@@ -206,13 +155,6 @@ def get_build_context(
                     )
 
                 requirement = f"{name} @ file://{source_dir}"
-                build_backend = get_build_backend(source_dir, normalized=True)
-
-        skip_auditwheel = build_env.get("HA_WHEELS_SKIP_AUDITWHEEL") == "1" or (
-            build_env.get(f"HA_WHEELS_SKIP_AUDITWHEEL_{build_backend}") == "1"
-            if build_backend
-            else False
-        )
 
         is_in_bulk = not (env or run or env_run)
         group: BuildGroup = (
@@ -221,12 +163,10 @@ def get_build_context(
             else {
                 "requirements": [],
                 "build_env": build_env,
-                "skip_auditwheel": skip_auditwheel,
             }
         )
         group["requirements"] = [*group["requirements"], requirement]
         group["build_env"] = build_env
-        group["skip_auditwheel"] = skip_auditwheel
         if not is_in_bulk:
             context["builds"].append(group)
 

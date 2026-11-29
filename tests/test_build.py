@@ -146,36 +146,6 @@ def test_build_requires_requirements() -> None:
         build_module.build("wheelhouse")
 
 
-def test_build_rejects_pure_python_wheel(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        build_module,
-        "get_build_context",
-        lambda *_: {
-            "builds": [
-                {
-                    "requirements": ["example-package==1.2.3"],
-                    "build_env": {},
-                    "skip_auditwheel": True,
-                }
-            ]
-        },
-    )
-
-    def create_wheel(*args, **kwargs):
-        wheel_dir = Path(args[args.index("--wheel-dir") + 1])
-        wheel_dir.mkdir(parents=True)
-        (wheel_dir / "example_package-1.2.3-py3-none-any.whl").touch()
-
-    monkeypatch.setattr(build_module, "run_cmd", create_wheel)
-
-    with pytest.raises(ValueError, match="pure-Python package"):
-        build_module.build(
-            str(tmp_path / "wheelhouse"), requirement_specifiers="example-package"
-        )
-
-
 def test_build_cli_accepts_requirements_file_without_specifiers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

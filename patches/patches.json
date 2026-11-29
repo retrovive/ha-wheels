@@ -1,12 +1,17 @@
 {
     "__CROSS_COMPILE_PACKAGES": [
+        "bcrypt",
+        "cryptography",
         "deebot-client",
         "epaper-dithering",
         "jiter",
         "ormsgpack",
+        "orjson",
         "pydantic-core",
         "rpds-py",
-        "tibs"
+        "slixmpp",
+        "tibs",
+        "tomli"
     ],
     "auditwheel==6.8.2": {
         "common": {

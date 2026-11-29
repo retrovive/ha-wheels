@@ -1,48 +1,31 @@
 diff --git a/src/auditwheel/main.py b/src/auditwheel/main.py
 --- a/src/auditwheel/main.py
 +++ b/src/auditwheel/main.py
-@@ -8,7 +8,8 @@
+@@ -3,12 +3,13 @@
+ import argparse
+ import logging
+ import pathlib
++import os
+ import sys
+ from importlib import metadata
  from pathlib import Path
  
  import auditwheel
 -from auditwheel import main_lddtree, main_repair, main_show
 +from auditwheel.architecture import Architecture
-+from auditwheel.libc import Libc
  
  
  def main() -> int | None:
-@@ -32,11 +33,33 @@
+@@ -32,6 +33,12 @@
      )
      sub_parsers = p.add_subparsers(metavar="command", dest="cmd")
  
-+    patch_parser = argparse.ArgumentParser(add_help=False)
-+    patch_parser.add_argument(
-+        "--arch",
-+        type=Architecture,
-+        help="Override detected target architecture (e.g., aarch64, x86_64 armv7l)",
-+    )
-+    patch_parser.add_argument(
-+        "--libc",
-+        type=Libc,
-+        help="Override detected target libc implementation (e.g., glibc or musl)",
-+    )
-+    args, main_sysargv = patch_parser.parse_known_args()
-+
-+    if args.arch is not None:
-+        _arch = Architecture(args.arch)
++    if wheel_arch := os.environ.get("WHEEL_ARCH"):
++        _arch = Architecture(wheel_arch)
 +        Architecture.detect = staticmethod(lambda *, bits=None: _arch)
-+    if args.libc is not None:
-+        _libc = Libc(args.libc)
-+        Libc.detect = staticmethod(lambda: _libc)
 +
 +    from auditwheel import main_lddtree, main_repair, main_show
 +
      main_show.configure_parser(sub_parsers)
      main_repair.configure_parser(sub_parsers)
      main_lddtree.configure_subparser(sub_parsers)
- 
--    args = p.parse_args()
-+    args = p.parse_args(main_sysargv)
- 
-     logging.disable(logging.NOTSET)
-     if args.verbose >= 1:
