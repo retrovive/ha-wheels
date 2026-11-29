@@ -16,7 +16,7 @@ on:
         type: string
         required: false
         default: "3.14"
-        
+
       release:
         type: boolean
         required: false
@@ -68,14 +68,14 @@ jobs:
                   case "linux/arm64":
                     matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04-arm" });
                     break;
-                  case "linux/arm/v7": 
-                    matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04-arm" }); 
+                  case "linux/arm/v7":
+                    matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04-arm" });
                     break;
-                  case "linux/arm/v6": 
-                    matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04-arm" }); 
+                  case "linux/arm/v6":
+                    matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04-arm" });
                     break;
-                  case "linux/386": 
-                    matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04" }); 
+                  case "linux/386":
+                    matrix.include.push({ package: pkg, python, platform, runner: "ubuntu-24.04" });
                     break;
                 }
               }
@@ -137,7 +137,7 @@ jobs:
 
       - name: Get latest release tag
         id: release-tag
-        if: ${{ success() && github.event_name == 'repository_dispatch' || inputs.release }}
+        if: ${{ success() && (github.event_name == 'repository_dispatch' || inputs.release) }}
         uses: actions/github-script@v9
         with:
           script: | # js
@@ -149,7 +149,7 @@ jobs:
             core.setOutput('tag', release.tag_name);
 
       - name: Update GitHub Release
-        if: ${{ success() && github.event_name == 'repository_dispatch' || inputs.release }}
+        if: ${{ success() && (github.event_name == 'repository_dispatch' || inputs.release) }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release-tag.outputs.tag }}
@@ -166,7 +166,7 @@ jobs:
 
   dispatch-deploy:
     needs: build
-    if: ${{ inputs.release }}
+    if: ${{ !cancelled() && (github.event_name == 'repository_dispatch' || inputs.release) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

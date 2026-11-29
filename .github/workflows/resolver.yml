@@ -51,14 +51,14 @@ jobs:
                 case "linux/arm64":
                   matrix.include.push({ python, platform, runner: "ubuntu-24.04-arm" });
                   break;
-                case "linux/arm/v7": 
-                  matrix.include.push({ python, platform, runner: "ubuntu-24.04-arm" }); 
+                case "linux/arm/v7":
+                  matrix.include.push({ python, platform, runner: "ubuntu-24.04-arm" });
                   break;
-                case "linux/arm/v6": 
-                  matrix.include.push({ python, platform, runner: "ubuntu-24.04-arm" }); 
+                case "linux/arm/v6":
+                  matrix.include.push({ python, platform, runner: "ubuntu-24.04-arm" });
                   break;
-                case "linux/386": 
-                  matrix.include.push({ python, platform, runner: "ubuntu-24.04" }); 
+                case "linux/386":
+                  matrix.include.push({ python, platform, runner: "ubuntu-24.04" });
                   break;
               }
             }

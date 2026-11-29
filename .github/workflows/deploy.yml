@@ -2,6 +2,13 @@ name: Deploy package index
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        type: boolean
+        default: false
+
+concurrency:
+  group: "deploy"
 
 jobs:
   check:
@@ -32,7 +39,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pages: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -66,6 +77,7 @@ jobs:
       - name: Download wheels.json
         env:
           GH_TOKEN: ${{ github.token }}
+        continue-on-error: ${{ inputs.force == true }}
         run: |
           GH_PAGES_URL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url')
           WHEELS_JSON_URL="$GH_PAGES_URL/__wheels.json"
@@ -83,7 +95,11 @@ jobs:
           from packaging.utils import parse_wheel_filename
 
           wheels_json_path = Path("./output/wheels.json")
-          wheels = {k: set(v) for k, v in json.loads(wheels_json_path.read_text()).items()}
+          if not wheels_json_path.exists() and "${{ inputs.force }}" == "true":
+            wheels_json_path.parent.mkdir(parents=True, exist_ok=True)
+            wheels = {}
+          else:
+            wheels = {k: set(v) for k, v in json.loads(wheels_json_path.read_text()).items()}
 
           wheel_assets = json.loads(${{ toJSON(steps.release-assets.outputs.wheel_assets) }})
           for wheel_asset in wheel_assets:
@@ -106,6 +122,9 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: ./output/dist
+
+      - name: Wait for artifact indexing
+        run: sleep 5
 
       - name: Deploy to GitHub Pages
         id: deployment
