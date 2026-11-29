@@ -81,7 +81,7 @@ jobs:
         run: |
           GH_PAGES_URL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url')
           WHEELS_JSON_URL="$GH_PAGES_URL/__wheels.json"
-
+          mkdir -p ./output
           curl -fsSL $WHEELS_JSON_URL -o ./output/wheels.json
 
       - name: Update Wheels.json
