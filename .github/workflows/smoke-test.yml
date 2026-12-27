@@ -1,0 +1,170 @@
+name: Smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      ha-version:
+        type: string
+        required: false
+      platforms:
+        type: string
+        required: false
+        default: "linux/arm/v7,linux/arm/v6,linux/386"
+      python:
+        type: string
+        required: false
+        default: "3.14"
+      index-url:
+        type: string
+        required: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.setup-matrix.outputs.matrix }}
+      ha_version: ${{ steps.ha-version.outputs.version }}
+      index_url: ${{ steps.index-url.outputs.url }}
+    steps:
+      - name: Setup matrix
+        id: setup-matrix
+        shell: node {0}
+        run: | # js
+          import fs from 'fs';
+
+          const platforms = "${{ inputs.platforms }}".split(",").filter(Boolean);
+          const matrix = { include: [] };
+
+          for (const platform of platforms) {
+            switch (platform) {
+              case "linux/arm64":
+                matrix.include.push({ platform, runner: "ubuntu-24.04-arm" });
+                break;
+              case "linux/arm/v7":
+                matrix.include.push({ platform, runner: "ubuntu-24.04-arm" });
+                break;
+              case "linux/arm/v6":
+                matrix.include.push({ platform, runner: "ubuntu-24.04-arm" });
+                break;
+              case "linux/386":
+                matrix.include.push({ platform, runner: "ubuntu-24.04" });
+                break;
+            }
+          }
+
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\n`);
+
+      - name: Resolve HA version
+        id: ha-version
+        run: |
+          VERSION="${{ inputs.ha-version }}"
+          if [ -z "$VERSION" ]; then
+            VERSION=$(curl -fsSL \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/home-assistant/core/releases/latest" \
+              | jq -r '.tag_name')
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve index URL
+        id: index-url
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          URL="${{ inputs.index-url }}"
+          if [ -z "$URL" ]; then
+            URL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url')
+          fi
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+  smoke-test:
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build Home Assistant image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.ha
+          load: true
+          tags: ha-smoke:test
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            PYTHON_VERSION=${{ inputs.python }}
+            HA_VERSION=${{ needs.prepare.outputs.ha_version }}
+            EXTRA_INDEX_URL=${{ needs.prepare.outputs.index_url }}
+            ${{ matrix.platform == 'linux/arm/v6' && 'QEMU_CPU=arm1176' || '' }}
+          provenance: false
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+          DOCKER_BUILD_SUMMARY: false
+
+      - name: Boot Home Assistant
+        run: |
+          QEMU_ENV=""
+          if [ "${{ matrix.platform }}" = "linux/arm/v6" ]; then
+            QEMU_ENV="-e QEMU_CPU=arm1176"
+          fi
+          docker run --rm --platform "${{ matrix.platform }}" $QEMU_ENV ha-smoke:test sh -c '
+            go2rtc --version
+            python -c "import av, cryptography, go2rtc_client, radios"
+            cat <<EOF > /config/configuration.yaml
+          default_config:
+          homeassistant:
+            name: Smoke Test
+          logger:
+            default: info
+            logs:
+              homeassistant.core: debug
+          EOF
+
+            hass --config /config --verbose >/tmp/ha.log 2>&1 &
+            HASS_PID=$!
+            READY=0
+            for i in $(seq 1 300); do
+              if ! kill -0 $HASS_PID 2>/dev/null; then
+                echo "Home Assistant exited early"
+                break
+              fi
+              if grep -q "Home Assistant initialized in" /tmp/ha.log \
+                && grep -q "Event homeassistant_started" /tmp/ha.log \
+                && curl -fsS http://127.0.0.1:8123/ >/dev/null 2>&1; then
+                echo "Home Assistant reached homeassistant_started and serving :8123 after ${i}s"
+                READY=1
+                sleep 25
+                break
+              fi
+              sleep 1
+            done
+
+            kill $HASS_PID 2>/dev/null || true
+            sleep 2
+            kill -9 $HASS_PID 2>/dev/null || true
+            wait $HASS_PID 2>/dev/null || true
+
+            if [ "$READY" -ne 1 ]; then
+              echo "=== HA startup log ==="
+              tail -n 100 /tmp/ha.log
+              exit 1
+            fi
+
+            if grep -qE "ERROR \(|Unable to install package" /tmp/ha.log; then
+              echo "=== Errors found in HA startup log ==="
+              grep -E "ERROR \(|Unable to install package" /tmp/ha.log
+              exit 1
+            fi
+          '
