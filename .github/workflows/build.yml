@@ -35,6 +35,7 @@ jobs:
       contents: write
     outputs:
       matrix: ${{ steps.setup-matrix.outputs.matrix }}
+      extra_index_url: ${{ steps.extra-index.outputs.url }}
     steps:
       - name: Download via Artifact ID
         if: ${{ github.event.client_payload.caller.run_id }}
@@ -84,8 +85,18 @@ jobs:
 
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\n`);
 
+      - name: Set Extra Index URL
+        continue-on-error: true
+        id: extra-index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          GH_PAGES_URL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url')
+          echo "url=$GH_PAGES_URL" >> $GITHUB_OUTPUT
+
   build:
     needs: prepare
+    if: ${{ fromJSON(needs.prepare.outputs.matrix).include[0] != null }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -126,10 +137,11 @@ jobs:
           build-args: |
             REQUIREMENT_SPECIFIERS=${{ matrix.package }}
             CROSS_COMPILE=${{ steps.build-arguments.outputs.cross_compile }}
+            PIP_EXTRA_INDEX_URL=${{ needs.prepare.outputs.extra_index_url }}
           outputs: type=local,dest=./build-output
           no-cache: ${{ !!inputs.disable-cache }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=builder-${{ matrix.platform }}-${{ matrix.python }}-${{ steps.build-arguments.outputs.cross_compile }}
+          cache-to: type=gha,mode=max,ignore-error=true,scope=builder-${{ matrix.platform }}-${{ matrix.python }}-${{ steps.build-arguments.outputs.cross_compile }}
           provenance: false
         env:
           DOCKER_BUILD_RECORD_UPLOAD: false
@@ -150,13 +162,25 @@ jobs:
 
       - name: Update GitHub Release
         if: ${{ success() && (github.event_name == 'repository_dispatch' || inputs.release) }}
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.release-tag.outputs.tag }}
-          name: ${{ steps.release-tag.outputs.tag }}
-          body: ${{ steps.release-tag.outputs.tag }}
-          files: build-output/*
-          fail_on_unmatched_files: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(build-output/*.whl)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No wheel files found in build-output/" >&2
+            exit 1
+          fi
+
+          for attempt in 1 2 3 4 5; do
+            if gh release upload "${{ steps.release-tag.outputs.tag }}" "${files[@]}" --clobber; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              exit 1
+            fi
+            sleep $((attempt * 5 + RANDOM % 5))
+          done
 
       - name: Report build failure
         if: failure()
@@ -165,8 +189,8 @@ jobs:
           exit 1
 
   dispatch-deploy:
-    needs: build
-    if: ${{ !cancelled() && (github.event_name == 'repository_dispatch' || inputs.release) }}
+    needs: [prepare, build]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && fromJSON(needs.prepare.outputs.matrix).include[0] != null && (github.event_name == 'repository_dispatch' || inputs.release) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -108,3 +108,100 @@ def test_rebuilds_when_patch_contents_change(
 
     assert calls
     assert not source_dir.exists()
+
+
+def test_resolve_patch_config_preserves_common_settings_when_platform_omits_them() -> (
+    None
+):
+    package_config = {
+        "common": {
+            "patchFiles": ["common.patch"],
+            "env": ["FOO=1"],
+            "run": "./prebuild.sh",
+            "requirementSpecifiers": "pkg @ git+https://example.com/pkg@{version}",
+        },
+        "linux/arm/v7": {
+            "patchFiles": ["armv7.patch"],
+            "env": ["BAR=2"],
+        },
+    }
+
+    resolved = patch_package_module.resolve_patch_config(
+        package_config, "linux/arm/v7"
+    )
+
+    assert resolved == {
+        "patch_files": ["common.patch", "armv7.patch"],
+        "env": ["FOO=1", "BAR=2"],
+        "run": "./prebuild.sh",
+        "requirement_specifiers": "pkg @ git+https://example.com/pkg@{version}",
+    }
+
+
+def test_resolve_patch_config_allows_platform_override() -> None:
+    package_config = {
+        "common": {
+            "run": "./common.sh",
+            "requirementSpecifiers": "pkg @ git+https://example.com/common@{version}",
+        },
+        "linux/386": {
+            "run": "./i686.sh",
+            "requirementSpecifiers": "pkg @ git+https://example.com/i686@{version}",
+        },
+    }
+
+    resolved = patch_package_module.resolve_patch_config(package_config, "linux/386")
+
+    assert resolved["run"] == "./i686.sh"
+    assert (
+        resolved["requirement_specifiers"]
+        == "pkg @ git+https://example.com/i686@{version}"
+    )
+
+
+def test_patch_package_cleans_stale_state_on_keyboard_interrupt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    patched_packages = tmp_path / "patched-packages"
+    patch_dir = tmp_path / "patches"
+    patch_dir.mkdir()
+    patch_name = "example-package-1.2.3-source.patch"
+    (patch_dir / patch_name).write_text("new patch", encoding="utf-8")
+    source_dir = patched_packages / "example-package"
+    source_dir.mkdir(parents=True)
+    state_dir = patched_packages / ".patch-state"
+    state_dir.mkdir()
+    state_file = state_dir / "example-package.json"
+    state_file.write_text(
+        json.dumps(
+            {
+                "requirement_specifier": "example-package==1.2.3",
+                "patches": [
+                    {
+                        "file": patch_name,
+                        "sha256": hashlib.sha256(b"old patch").hexdigest(),
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(patch_package_module, "PATCHED_PACKAGES_DIR", patched_packages)
+    monkeypatch.setattr(patch_package_module, "PATCH_STATE_DIR", state_dir)
+    monkeypatch.setattr(patch_package_module, "PATCHES_DIR", patch_dir)
+    monkeypatch.setattr(
+        patch_package_module,
+        "pip_download_unpack",
+        lambda requirements, destination: Path(destination),
+    )
+
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(patch_package_module, "run_cmd", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        patch_package_module.patch_package("example-package==1.2.3", [patch_name])
+
+    assert not source_dir.exists()
+    assert not state_file.exists()

@@ -109,12 +109,19 @@ jobs:
             CACHED_WHEELS_URL=${{ !inputs.disable-cached-wheels && needs.prepare.outputs.cached_wheels_url || '' }}
           outputs: type=local,dest=./resolver-output
           no-cache: ${{ inputs.disable-cache == true }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=resolver-${{ matrix.platform }}-${{ matrix.python }}
+          cache-to: type=gha,mode=max,ignore-error=true,scope=resolver-${{ matrix.platform }}-${{ matrix.python }}
           provenance: false
         env:
           DOCKER_BUILD_RECORD_UPLOAD: false
           DOCKER_BUILD_SUMMARY: false
+
+      - name: Check resolved packages
+        id: resolved-packages
+        run: |
+          COUNT=$(grep -cve '^\s*$\|^\s*#' resolver-output/requirements.txt || true)
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "Resolved $COUNT packages to build."
 
       - name: Upload resolver output
         if: success()
@@ -125,7 +132,7 @@ jobs:
           path: resolver-output/
 
       - name: Dispatch Build
-        if: ${{ success() && inputs.release }}
+        if: ${{ success() && inputs.release && steps.resolved-packages.outputs.count != '0' }}
         uses: ./.github/actions/repository-dispatch
         with:
           event-type: build

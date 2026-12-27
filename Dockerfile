@@ -49,14 +49,16 @@ SHELL ["/bin/sh", "-exo", "pipefail", "-c"]
 FROM base-${CROSS_COMPILE} AS base
 
 ARG \
+	CROSS_COMPILE \
+	BUILDARCH \
+	BUILDVARIANT \
 	TARGETPLATFORM \
 	TARGETARCH \
 	TARGETVARIANT
 
 ARG UV_VERSION=""
 
-ARG PIP_EXTRA_INDEX_URL \
-	UV_EXTRA_INDEX_URL
+ARG UV_EXTRA_INDEX_URL
 
 # https://github.com/astral-sh/python-build-standalone/issues/229
 ENV UV_NO_MANAGED_PYTHON=true
@@ -81,9 +83,42 @@ RUN --mount=type=cache,target=/var/cache/apk \
 	# auditwheel
 	patchelf
 
-RUN curl -LsSf https://astral.sh/uv/${UV_VERSION}/install.sh | sh
+RUN <<'EOF'
+case "${TARGETARCH}${TARGETVARIANT}" in
+	armv7|armv6)
+		cat <<-'SCRIPT' > /usr/local/bin/patchelf
+		#!/bin/sh
+		for arg in "$@"; do
+			case "$arg" in
+				--version|--help|--print-*|--page-size*) exec /usr/bin/patchelf "$@" ;;
+			esac
+		done
+		exec /usr/bin/patchelf --page-size 65536 "$@"
+		SCRIPT
+		chmod +x /usr/local/bin/patchelf
+		;;
+esac
+EOF
 
-ENV PATH="/root/.local/bin:$PATH"
+RUN if [ "${CROSS_COMPILE}" = "1" ]; then \
+		UV_ARCH="${BUILDARCH}${BUILDVARIANT}"; \
+	else \
+		UV_ARCH="${TARGETARCH}${TARGETVARIANT}"; \
+	fi && \
+	case "${UV_ARCH}" in \
+	amd64)			UV_TARGET="x86_64-unknown-linux-musl" ;; \
+	arm64|arm64v8)	UV_TARGET="aarch64-unknown-linux-musl" ;; \
+	armv7)			UV_TARGET="armv7-unknown-linux-musleabihf" ;; \
+	armv6)			UV_TARGET="arm-unknown-linux-musleabihf" ;; \
+	386)			UV_TARGET="i686-unknown-linux-musl" ;; \
+	*)				echo "Unsupported arch for uv: ${UV_ARCH}"; exit 1 ;; \
+	esac && \
+	UV_BASE_URL="${UV_VERSION:+https://github.com/astral-sh/uv/releases/download/${UV_VERSION}}" && \
+	UV_BASE_URL="${UV_BASE_URL:-https://github.com/astral-sh/uv/releases/latest/download}" && \
+	tmp=$(mktemp -d) && \
+	curl -LsSf "${UV_BASE_URL}/uv-${UV_TARGET}.tar.gz" | tar -xz -C "${tmp}" && \
+	mv "${tmp}/uv-${UV_TARGET}/uv" "${tmp}/uv-${UV_TARGET}/uvx" /usr/local/bin/ && \
+	rm -rf "${tmp}"
 
 WORKDIR /app
 
@@ -147,6 +182,8 @@ RUN --mount=type=cache,target=/var/cache/apk \
 	libxml2-dev libxslt-dev \
 	# scipy, numpy, pandas
 	openblas-dev lapack-dev \
+	# shapely
+	geos-dev \
 	# pillow
 	freetype-dev fribidi-dev lcms2-dev libimagequant-dev libjpeg-turbo-dev \
 	libpng-dev libwebp-dev libxcb-dev openjpeg-dev tiff-dev" && \
@@ -226,9 +263,9 @@ if [ "${CROSS_COMPILE}" = "1" ]; then
 			WHEEL_ARCH="i686"
 			;;
 		*)
-			ZIG_ARGS="-target $(uname-m)-linux-musl"
+			ZIG_ARGS="-target $(uname -m)-linux-musl"
 			RUST_TARGET="${HOST_RUST_TARGET}"
-			WHEEL_ARCH="$(uname-m)"
+			WHEEL_ARCH="$(uname -m)"
 			;;
 	esac
 
@@ -313,6 +350,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 	uv sync --locked
 
 ARG \
+	PIP_EXTRA_INDEX_URL \
 	REQUIREMENT_SPECIFIERS \
 	REQUIREMENTS_FILE
 

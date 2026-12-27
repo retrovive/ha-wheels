@@ -9,33 +9,10 @@ on:
 
 concurrency:
   group: "deploy"
+  cancel-in-progress: false
 
 jobs:
-  check:
-    permissions:
-      actions: read
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check running Build workflows
-        id: active-builds
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          WORKFLOW_ID=build.yml
-          RUNNING=$(gh api \
-            "repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_ID}/runs?status=in_progress&per_page=100" \
-            --jq '.workflow_runs | length')
-            
-          echo "running=$RUNNING" >> "$GITHUB_OUTPUT"
-
-      - name: Finalize
-        if: ${{ steps.active-builds.outputs.running != '0' }}
-        run: |
-          echo "Other workflows are still running. Exiting."
-          exit 0
-
   deploy:
-    needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -94,19 +71,30 @@ jobs:
           from pathlib import Path
           from packaging.utils import parse_wheel_filename
 
+          def wheel_filename(url: str) -> str:
+              return url.split("#", 1)[0].rsplit("/", 1)[-1]
+
           wheels_json_path = Path("./output/wheels.json")
           if not wheels_json_path.exists() and "${{ inputs.force }}" == "true":
-            wheels_json_path.parent.mkdir(parents=True, exist_ok=True)
-            wheels = {}
+              wheels_json_path.parent.mkdir(parents=True, exist_ok=True)
+              wheels_by_pkg: dict[str, dict[str, str]] = {}
           else:
-            wheels = {k: set(v) for k, v in json.loads(wheels_json_path.read_text()).items()}
+              raw = json.loads(wheels_json_path.read_text(encoding="utf-8"))
+              wheels_by_pkg = {
+                  pkg: {wheel_filename(url): url for url in urls}
+                  for pkg, urls in raw.items()
+              }
 
           wheel_assets = json.loads(${{ toJSON(steps.release-assets.outputs.wheel_assets) }})
           for wheel_asset in wheel_assets:
               name, _, _, _ = parse_wheel_filename(wheel_asset["name"])
-              wheels.setdefault(name, set()).add(wheel_asset["url"])
+              wheels_by_pkg.setdefault(name, {})[wheel_asset["name"]] = wheel_asset["url"]
 
-          wheels_json_path.write_text(json.dumps(wheels, default=list, sort_keys=True), encoding="utf-8")
+          wheels = {
+              pkg: sorted(by_file.values())
+              for pkg, by_file in sorted(wheels_by_pkg.items())
+          }
+          wheels_json_path.write_text(json.dumps(wheels, sort_keys=True), encoding="utf-8")
 
       - name: Build
         uses: ./.github/actions/pep503-build

@@ -3,6 +3,13 @@ name: Check
 on:
   schedule:
     - cron: "0 9 * * *"
+  push:
+    branches:
+      - main
+    paths:
+      - "Dockerfile"
+      - "patches/**"
+      - "src/**"
   workflow_dispatch:
     inputs:
       force:
@@ -79,7 +86,7 @@ jobs:
             
           echo "version=$LATEST_VERSION" >> $GITHUB_OUTPUT
 
-          if [ $LATEST_VERSION == $PROCESSED_VERSION ]; then
+          if [ "$LATEST_VERSION" = "$PROCESSED_VERSION" ]; then
             echo "should_skip=true" >> $GITHUB_OUTPUT
           fi
 
@@ -88,7 +95,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
-        if: ${{ inputs.force || steps.release-metadata.outputs.should_skip != 'true' }}
+        if: ${{ inputs.force || github.event_name == 'push' || steps.release-metadata.outputs.should_skip != 'true' }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release-metadata.outputs.tag }}
@@ -98,11 +105,11 @@ jobs:
             ./output/meta.json
 
       - name: Check out repository
-        if: ${{ inputs.force || steps.release-metadata.outputs.should_skip != 'true' }}
+        if: ${{ inputs.force || github.event_name == 'push' || steps.release-metadata.outputs.should_skip != 'true' }}
         uses: actions/checkout@v4
 
       - name: Resolver Dispatch
-        if: ${{ inputs.force || steps.release-metadata.outputs.should_skip != 'true' }}
+        if: ${{ inputs.force || github.event_name == 'push' || steps.release-metadata.outputs.should_skip != 'true' }}
         uses: ./.github/actions/workflow-dispatch
         with:
           workflow: resolver.yml

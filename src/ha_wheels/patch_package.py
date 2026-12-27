@@ -48,6 +48,7 @@ def patch_package(requirement_specifier: str, patch_files: list[str]) -> Path:
     elif source_dir.exists():
         shutil.rmtree(source_dir)
 
+    state_path.unlink(missing_ok=True)
     source_dir.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -69,24 +70,29 @@ def patch_package(requirement_specifier: str, patch_files: list[str]) -> Path:
         state_path.write_text(json.dumps(state), encoding="utf-8")
         return source_dir
 
-    except Exception:
+    except BaseException:
         shutil.rmtree(source_dir, ignore_errors=True)
+        state_path.unlink(missing_ok=True)
         raise
 
 
 def resolve_patch_config(
     package_config: dict[str, Any], platform: str
 ) -> dict[str, Any]:
-    resolved_config = {"patch_files": []}
+    resolved_config: dict[str, Any] = {"patch_files": [], "env": []}
 
     for config in (package_config.get("common"), package_config.get(platform)):
-        if config:
-            resolved_config["patch_files"].extend(config.get("patchFiles", []))
-            resolved_config["requirement_specifiers"] = config.get(
+        if not config:
+            continue
+        resolved_config["patch_files"].extend(config.get("patchFiles", []))
+        if config.get("env"):
+            resolved_config["env"].extend(config["env"])
+        if config.get("requirementSpecifiers") is not None:
+            resolved_config["requirement_specifiers"] = config[
                 "requirementSpecifiers"
-            )
-            resolved_config["env"] = config.get("env")
-            resolved_config["run"] = config.get("run")
+            ]
+        if config.get("run") is not None:
+            resolved_config["run"] = config["run"]
 
     return resolved_config
 

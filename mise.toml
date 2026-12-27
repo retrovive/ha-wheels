@@ -15,6 +15,7 @@ uv sync --frozen
 
 [task_templates.act]
 run = "act"
+env = { ACT_DISABLE_VERSION_CHECK = "1" }
 
 [tasks.act]
 extends = "act"

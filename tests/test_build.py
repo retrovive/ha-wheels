@@ -192,3 +192,96 @@ def test_build_cli_passes_arguments_to_build(
             "requirement_specifiers": "example-package==1.2.3",
         }
     ]
+
+
+def test_build_passes_only_target_packages_to_no_binary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        build_module,
+        "get_build_context",
+        lambda *_, **__: {
+            "builds": [
+                {
+                    "packages": ["shapely", "cffi"],
+                    "requirements": ["shapely==2.2.0", "cffi==2.0.0"],
+                    "build_env": {},
+                }
+            ]
+        },
+    )
+    calls = []
+    monkeypatch.setattr(
+        build_module, "run_cmd", lambda *args, **kwargs: calls.append((args, kwargs))
+    )
+
+    build_module.build(tmp_path / "wheelhouse", requirement_specifiers="shapely cffi")
+
+    pip_args = calls[0][0]
+    no_binary_idx = pip_args.index("--no-binary")
+    assert pip_args[no_binary_idx + 1] == "shapely,cffi"
+
+
+def test_get_build_context_copies_patched_tree_before_prebuild_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    patches_path = tmp_path / "patches.json"
+    patches_path.write_text(
+        json.dumps(
+            {
+                "curl-cffi": {
+                    "common": {
+                        "patchFiles": ["curl-cffi.patch"],
+                        "run": "./prebuild.sh",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    patched_dir = tmp_path / "cached-curl-cffi"
+    patched_dir.mkdir()
+    (patched_dir / "marker.txt").write_text("clean", encoding="utf-8")
+
+    monkeypatch.setattr(build_module, "PATCHES_JSON_PATH", patches_path)
+    monkeypatch.setattr(
+        build_module, "pip_compile", lambda *_, **__: "curl-cffi==0.16.3"
+    )
+    monkeypatch.setattr(build_module, "get_target_platform", lambda: "linux/arm64")
+    monkeypatch.setattr(build_module, "patch_package", lambda *_: patched_dir)
+    monkeypatch.setattr(
+        build_module,
+        "pip_download_unpack",
+        lambda *_: pytest.fail("should copy patched_dir instead of downloading"),
+    )
+
+    cwds = []
+
+    def fake_run_cmd(*args, cwd=None, **kwargs):
+        assert cwd is not None
+        cwd_path = Path(cwd)
+        cwds.append(cwd_path)
+        (cwd_path / "marker.txt").write_text("mutated", encoding="utf-8")
+
+    monkeypatch.setattr(build_module, "run_cmd", fake_run_cmd)
+
+    context = build_module.get_build_context(requirement_specifiers="curl-cffi")
+
+    assert len(cwds) == 1
+    assert cwds[0] != patched_dir
+    assert (patched_dir / "marker.txt").read_text(encoding="utf-8") == "clean"
+    assert context["builds"][0]["requirements"] == [f"curl-cffi @ file://{cwds[0]}"]
+
+
+def test_get_build_context_strips_empty_pip_extra_index_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    patches_path = tmp_path / "patches.json"
+    patches_path.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(build_module, "PATCHES_JSON_PATH", patches_path)
+    monkeypatch.setattr(build_module, "pip_compile", lambda *_, **__: "foo==1.0")
+    monkeypatch.setenv("PIP_EXTRA_INDEX_URL", "")
+
+    context = build_module.get_build_context(requirement_specifiers="foo")
+
+    assert "PIP_EXTRA_INDEX_URL" not in context["builds"][0]["build_env"]

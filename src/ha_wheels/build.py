@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import shutil
 import sys
 import tempfile
 from operator import itemgetter
@@ -24,6 +25,7 @@ from .utils import (
 
 
 class BuildGroup(TypedDict):
+    packages: list[str]
     requirements: list[str]
     build_env: dict[str, str]
 
@@ -50,8 +52,8 @@ def build(
         requirement_specifiers,
     )
 
-    for requirements, build_env in map(
-        itemgetter("requirements", "build_env"),
+    for packages, requirements, build_env in map(
+        itemgetter("packages", "requirements", "build_env"),
         context["builds"],
     ):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -60,6 +62,7 @@ def build(
             requirements_path = Path(tmp_dir) / "requirements.txt"
             requirements_path.write_text("\n".join(requirements), encoding="utf-8")
             requirements_arg = ["-r", str(requirements_path)]
+            no_binary_arg = ",".join(packages) if packages else ":all:"
 
             run_cmd(
                 build_env.get("PIP_WHEEL_SYS_EXECUTABLE", sys.executable),
@@ -69,7 +72,7 @@ def build(
                 *requirements_arg,
                 "--no-deps",
                 "--no-binary",
-                ":all:",
+                no_binary_arg,
                 "--wheel-dir",
                 str(raw_wheel_dir_path),
                 env=build_env,
@@ -95,6 +98,8 @@ def get_build_context(
     cpu = os.cpu_count() or 4
     build_env_common = os.environ.copy()
     build_env_common["MAKEFLAGS"] = f"-j{cpu}"
+    if not build_env_common.get("PIP_EXTRA_INDEX_URL"):
+        build_env_common.pop("PIP_EXTRA_INDEX_URL", None)
 
     platform = get_target_platform()
 
@@ -105,6 +110,7 @@ def get_build_context(
     patches = json.loads(PATCHES_JSON_PATH.read_text(encoding="utf-8"))
 
     bulk_group: BuildGroup = {
+        "packages": [],
         "requirements": [],
         "build_env": build_env_common,
     }
@@ -130,6 +136,7 @@ def get_build_context(
                 build_env[key] = expand(value, environ=build_env)
 
         requirement = requirement_specifier
+        patched_source_dir: Path | None = None
         if patch_files:
             patched_source_dir = patch_package(requirement_specifier, patch_files)
             requirement = f"{name} @ file://{patched_source_dir}"
@@ -140,7 +147,11 @@ def get_build_context(
 
         if run or env_run:
             with tempfile.TemporaryDirectory(delete=False) as tmp_dir:
-                source_dir = pip_download_unpack(requirement, tmp_dir)
+                if patched_source_dir is not None:
+                    source_dir = Path(tmp_dir) / patched_source_dir.name
+                    shutil.copytree(patched_source_dir, source_dir)
+                else:
+                    source_dir = pip_download_unpack(requirement, tmp_dir)
 
                 for cmd in (env_run, run):
                     if not cmd:
@@ -161,10 +172,12 @@ def get_build_context(
             bulk_group
             if is_in_bulk
             else {
+                "packages": [],
                 "requirements": [],
                 "build_env": build_env,
             }
         )
+        group["packages"] = [*group["packages"], name]
         group["requirements"] = [*group["requirements"], requirement]
         group["build_env"] = build_env
         if not is_in_bulk:
