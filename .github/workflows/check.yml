@@ -62,11 +62,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
           REPO="home-assistant/core"
           LATEST_VERSION=$(curl -fsSL \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/$REPO/releases/latest" \
-            | jq -r '.tag_name')
+            | jq -er '.tag_name')
 
           META_JSON_URL=${{ steps.release-asset-metadata.outputs.meta_json_url }}
           META_JSON='{}'
