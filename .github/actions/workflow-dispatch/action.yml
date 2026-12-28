@@ -6,6 +6,9 @@ inputs:
     required: true
   inputs:
     required: false
+  wait-for-completion:
+    required: false
+    default: 'false'
 
 runs:
   using: 'composite'
@@ -14,7 +17,8 @@ runs:
       if: ${{ !env.ACT }}
       uses: benc-uk/workflow-dispatch@v1
       with:
-        wait-for-completion: false
+        wait-for-completion: ${{ inputs.wait-for-completion }}
+        sync-status: ${{ inputs.wait-for-completion }}
         workflow: ${{ inputs.workflow }}
         inputs: ${{ inputs.inputs }}
 

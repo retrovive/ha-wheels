@@ -9,10 +9,7 @@ FROM python:${PYTHON_VERSION}-alpine${ALPINE_VERSION}
 ARG \
     PYTHON_VERSION \
     HA_VERSION="2026.12.3" \
-    EXTRA_INDEX_URL="https://retrovive.github.io/ha-wheels/" \
-    TARGETARCH \
-    TARGETVARIANT \
-    QEMU_CPU
+    EXTRA_INDEX_URL="https://retrovive.github.io/ha-wheels/"
 
 ENV PYTHONUNBUFFERED=1
 
@@ -35,6 +32,7 @@ COPY --from=ghcr.io/alexxit/go2rtc:1.10.0 /usr/local/bin/go2rtc /bin/go2rtc
 RUN go2rtc --version
 
 # Patch ctypes.util.find_library for Alpine/musl (matches home-assistant/docker-base)
+# Only needed for Docker Hub python:*-alpine images so integrations like dhcp/libpcap work.
 RUN curl -fsSL "https://raw.githubusercontent.com/home-assistant/docker-base/master/python/${PYTHON_VERSION}/patches/musl-find_library.patch" \
     | git apply --unsafe-paths --directory="/usr/local/lib/python${PYTHON_VERSION}" -p2 -
 
@@ -42,22 +40,8 @@ WORKDIR /usr/src
 
 RUN git clone --depth 1 --branch "${HA_VERSION}" https://github.com/home-assistant/core homeassistant
 
-RUN <<'EOF'
-UV_VERSION=$(awk -F'==' '/^uv==/{print $2}' homeassistant/requirements.txt || true)
-TAG="${UV_VERSION:+download/${UV_VERSION}}"
-URL="https://github.com/astral-sh/uv/releases/${TAG:-latest/download}"
-
-case "${TARGETARCH}${TARGETVARIANT}" in
-    amd64)         UV_TARGET="x86_64-unknown-linux-musl" ;;
-    arm64|arm64v8) UV_TARGET="aarch64-unknown-linux-musl" ;;
-    armv7)         UV_TARGET="armv7-unknown-linux-musleabihf" ;;
-    armv6)         UV_TARGET="arm-unknown-linux-musleabihf" ;;
-    386)           UV_TARGET="i686-unknown-linux-musl" ;;
-    *)             echo "Unsupported arch: ${TARGETARCH}${TARGETVARIANT}" >&2; exit 1 ;;
-esac
-
-curl -LsSf "${URL}/uv-${UV_TARGET}.tar.gz" | tar -xz --strip-components=1 -C /usr/local/bin
-EOF
+RUN UV_VERSION=$(awk -F'==' '/^uv==/{print $2}' homeassistant/requirements.txt || true) && \
+    curl -LsSf "https://astral.sh/uv/${UV_VERSION:+$UV_VERSION/}install.sh" | UV_INSTALL_DIR=/usr/local/bin sh
 
 RUN cd homeassistant && python - <<'EOF'
 import json
@@ -107,15 +91,15 @@ EOF
 
 
 RUN uv pip install \
-        --system \
-        --no-cache \
-        --no-build \
-        --index-strategy unsafe-best-match \
-        --extra-index-url ${EXTRA_INDEX_URL} \
-        --extra-index-url https://wheels.home-assistant.io/musllinux-index/ \
-        -r homeassistant/requirements.txt \
-        -r homeassistant/requirements_integrations.txt \
-        "homeassistant==${HA_VERSION}"
+    --system \
+    --no-cache \
+    --no-build \
+    --index-strategy unsafe-best-match \
+    --extra-index-url "${EXTRA_INDEX_URL}" \
+    --extra-index-url https://wheels.home-assistant.io/musllinux-index/ \
+    -r homeassistant/requirements.txt \
+    -r homeassistant/requirements_integrations.txt \
+    "homeassistant==${HA_VERSION}"
 
 WORKDIR /config
 VOLUME /config

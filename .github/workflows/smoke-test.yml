@@ -19,7 +19,7 @@ on:
         required: false
 
 concurrency:
-  group: "smoke-test"
+  group: smoke-test-${{ inputs.platforms || 'all' }}
   cancel-in-progress: true
 
 jobs:
@@ -96,6 +96,9 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+
+      - name: Set QEMU_CPU arg
+        run: sed -i '/^FROM /a ARG QEMU_CPU' Dockerfile.ha
 
       - name: Build Home Assistant image
         uses: docker/build-push-action@v7
