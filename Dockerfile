@@ -56,7 +56,9 @@ ARG \
 	TARGETARCH \
 	TARGETVARIANT
 
-ARG UV_VERSION=""
+ARG \
+	HA_VERSION="" \
+	UV_VERSION=""
 
 ARG UV_EXTRA_INDEX_URL
 
@@ -100,25 +102,38 @@ case "${TARGETARCH}${TARGETVARIANT}" in
 esac
 EOF
 
-RUN if [ "${CROSS_COMPILE}" = "1" ]; then \
-		UV_ARCH="${BUILDARCH}${BUILDVARIANT}"; \
-	else \
-		UV_ARCH="${TARGETARCH}${TARGETVARIANT}"; \
-	fi && \
-	case "${UV_ARCH}" in \
-	amd64)			UV_TARGET="x86_64-unknown-linux-musl" ;; \
-	arm64|arm64v8)	UV_TARGET="aarch64-unknown-linux-musl" ;; \
-	armv7)			UV_TARGET="armv7-unknown-linux-musleabihf" ;; \
-	armv6)			UV_TARGET="arm-unknown-linux-musleabihf" ;; \
-	386)			UV_TARGET="i686-unknown-linux-musl" ;; \
-	*)				echo "Unsupported arch for uv: ${UV_ARCH}"; exit 1 ;; \
-	esac && \
-	UV_BASE_URL="${UV_VERSION:+https://github.com/astral-sh/uv/releases/download/${UV_VERSION}}" && \
-	UV_BASE_URL="${UV_BASE_URL:-https://github.com/astral-sh/uv/releases/latest/download}" && \
-	tmp=$(mktemp -d) && \
-	curl -LsSf "${UV_BASE_URL}/uv-${UV_TARGET}.tar.gz" | tar -xz -C "${tmp}" && \
-	mv "${tmp}/uv-${UV_TARGET}/uv" "${tmp}/uv-${UV_TARGET}/uvx" /usr/local/bin/ && \
-	rm -rf "${tmp}"
+RUN <<'EOF'
+UV_VERSION="${UV_VERSION:-$(curl -fsSL "https://raw.githubusercontent.com/home-assistant/core/${HA_VERSION:-master}/requirements.txt" | awk -F'==' '/^uv==/{print $2}' || true)}"
+TAG="${UV_VERSION:+download/${UV_VERSION}}"
+URL="https://github.com/astral-sh/uv/releases/${TAG:-latest/download}"
+dl() { mkdir -p "${2:-/usr/local/bin}" && curl -LsSf "${URL}/uv-${1}.tar.gz" | tar -xz --strip-components=1 -C "${2:-/usr/local/bin}"; }
+
+case "${CROSS_COMPILE}" in 1) ARCH="${BUILDARCH}${BUILDVARIANT}" ;; *) ARCH="${TARGETARCH}${TARGETVARIANT}" ;; esac
+case "${ARCH}" in
+	amd64)         dl x86_64-unknown-linux-musl ;;
+	arm64|arm64v8) dl aarch64-unknown-linux-musl ;;
+	armv7)         dl armv7-unknown-linux-musleabihf ;;
+	386)           dl i686-unknown-linux-musl ;;
+	armv6)         ;;
+	*)             echo "Unsupported arch for uv: ${ARCH}" >&2; exit 1 ;;
+esac
+
+case "${ARCH}" in
+	armv6)
+		dl arm-unknown-linux-musleabihf /usr/local/lib/uv/armv6
+		dl armv7-unknown-linux-musleabihf /usr/local/lib/uv/armv7
+		cat <<-'SCRIPT' > /usr/local/bin/uv
+		#!/bin/sh
+		case "$(uname -m)" in
+			armv6*) exec "/usr/local/lib/uv/armv6/$(basename "$0")" "$@" ;;
+			*)      exec "/usr/local/lib/uv/armv7/$(basename "$0")" "$@" ;;
+		esac
+		SCRIPT
+		chmod +x /usr/local/bin/uv
+		ln -s uv /usr/local/bin/uvx
+		;;
+esac
+EOF
 
 WORKDIR /app
 
@@ -308,6 +323,7 @@ if [ "${CROSS_COMPILE}" = "1" ]; then
 
 	cat <<-EOT > /usr/local/bin/with-target
 		#!/bin/sh
+		unset CROSS_COMPILE
 		. "\$HOME/.cargo/env"
 
 		export MATURIN_PEP517_ARGS="--target ${RUST_TARGET} --auditwheel repair --compatibility \$WHEEL_PLATFORM_PREFIX -i python${PY_VER}"
@@ -337,7 +353,7 @@ if [ "${CROSS_COMPILE}" = "1" ]; then
 	EOT
 	printf '%s\n' 'exec "$@"' >> /usr/local/bin/with-target
 else
-	printf '%s\n' '#!/bin/sh' 'exec "$@"' > /usr/local/bin/with-target
+	printf '%s\n' '#!/bin/sh' 'unset CROSS_COMPILE' 'exec "$@"' > /usr/local/bin/with-target
 fi
 
 chmod +x /usr/local/bin/with-target

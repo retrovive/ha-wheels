@@ -39,7 +39,7 @@ jobs:
     steps:
       - name: Download via Artifact ID
         if: ${{ github.event.client_payload.caller.run_id }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ github.event.client_payload.payload.artifact-id }}
           run-id: ${{ github.event.client_payload.caller.run_id }}
@@ -105,7 +105,7 @@ jobs:
       contents: write
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -197,7 +197,7 @@ jobs:
       actions: write
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Deploy
         uses: ./.github/actions/workflow-dispatch

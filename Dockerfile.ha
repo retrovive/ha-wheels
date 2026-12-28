@@ -38,22 +38,26 @@ RUN go2rtc --version
 RUN curl -fsSL "https://raw.githubusercontent.com/home-assistant/docker-base/master/python/${PYTHON_VERSION}/patches/musl-find_library.patch" \
     | git apply --unsafe-paths --directory="/usr/local/lib/python${PYTHON_VERSION}" -p2 -
 
-RUN case "${TARGETARCH}${TARGETVARIANT}" in \
-        amd64)          UV_TARGET="x86_64-unknown-linux-musl" ;; \
-        arm64|arm64v8)  UV_TARGET="aarch64-unknown-linux-musl" ;; \
-        armv7)          UV_TARGET="armv7-unknown-linux-musleabihf" ;; \
-        armv6)          UV_TARGET="arm-unknown-linux-musleabihf" ;; \
-        386)            UV_TARGET="i686-unknown-linux-musl" ;; \
-        *)              echo "Unsupported arch: ${TARGETARCH}${TARGETVARIANT}"; exit 1 ;; \
-    esac && \
-    tmp=$(mktemp -d) && \
-    curl -LsSf "https://github.com/astral-sh/uv/releases/latest/download/uv-${UV_TARGET}.tar.gz" | tar -xz -C "${tmp}" && \
-    mv "${tmp}/uv-${UV_TARGET}/uv" "${tmp}/uv-${UV_TARGET}/uvx" /usr/local/bin/ && \
-    rm -rf "${tmp}"
-
 WORKDIR /usr/src
 
 RUN git clone --depth 1 --branch "${HA_VERSION}" https://github.com/home-assistant/core homeassistant
+
+RUN <<'EOF'
+UV_VERSION=$(awk -F'==' '/^uv==/{print $2}' homeassistant/requirements.txt || true)
+TAG="${UV_VERSION:+download/${UV_VERSION}}"
+URL="https://github.com/astral-sh/uv/releases/${TAG:-latest/download}"
+
+case "${TARGETARCH}${TARGETVARIANT}" in
+    amd64)         UV_TARGET="x86_64-unknown-linux-musl" ;;
+    arm64|arm64v8) UV_TARGET="aarch64-unknown-linux-musl" ;;
+    armv7)         UV_TARGET="armv7-unknown-linux-musleabihf" ;;
+    armv6)         UV_TARGET="arm-unknown-linux-musleabihf" ;;
+    386)           UV_TARGET="i686-unknown-linux-musl" ;;
+    *)             echo "Unsupported arch: ${TARGETARCH}${TARGETVARIANT}" >&2; exit 1 ;;
+esac
+
+curl -LsSf "${URL}/uv-${UV_TARGET}.tar.gz" | tar -xz --strip-components=1 -C /usr/local/bin
+EOF
 
 RUN cd homeassistant && python - <<'EOF'
 import json

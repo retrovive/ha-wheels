@@ -18,6 +18,10 @@ on:
         type: string
         required: false
 
+concurrency:
+  group: "smoke-test"
+  cancel-in-progress: true
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -40,14 +44,8 @@ jobs:
           for (const platform of platforms) {
             switch (platform) {
               case "linux/arm64":
-                matrix.include.push({ platform, runner: "ubuntu-24.04-arm" });
-                break;
               case "linux/arm/v7":
-                matrix.include.push({ platform, runner: "ubuntu-24.04-arm" });
-                break;
               case "linux/arm/v6":
-                matrix.include.push({ platform, runner: "ubuntu-24.04-arm" });
-                break;
               case "linux/386":
                 matrix.include.push({ platform, runner: "ubuntu-24.04" });
                 break;
@@ -87,7 +85,7 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
