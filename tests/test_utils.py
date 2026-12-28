@@ -170,3 +170,17 @@ def test_fetch_text_does_not_retry_on_404(monkeypatch: pytest.MonkeyPatch) -> No
         )
 
     assert sleeps == []
+
+
+def test_ahref_wheels_pattern_matches_with_and_without_hash_fragment() -> None:
+    html = (
+        '<a href="https://example.com/releases/foo-1.0.0-cp314-cp314-musllinux_1_2_armv6l.whl#sha256=deadbeef">foo</a>'
+        '<a href="bar-2.0.0-cp314-cp314-musllinux_1_2_i686.whl">bar</a>'
+        "<a href='/index/baz-3.0.0-py3-none-any.whl#md5=1234'>baz</a>"
+    )
+
+    assert utils_module.ahref_wheels_pattern.findall(html) == [
+        "foo-1.0.0-cp314-cp314-musllinux_1_2_armv6l.whl",
+        "bar-2.0.0-cp314-cp314-musllinux_1_2_i686.whl",
+        "baz-3.0.0-py3-none-any.whl",
+    ]

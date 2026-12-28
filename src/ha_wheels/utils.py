@@ -25,9 +25,12 @@ compiled_requirements_pattern = re.compile(r"([^=\n]+)==([^\n]+)")
 # pkg-version-py3-none-any.whl
 wheels_pattern = re.compile(r"(?m)(?=^([^- \n]+)-([^- \n]+))(^.*)$")
 # <a href="https://example.com/packages/pkg-version-py3-none-any.whl">
+# <a href="https://example.com/packages/pkg-version-py3-none-any.whl#sha256=...">
 # <a href="pkg-version-py3-none-any.whl">
 # <a href="/pkg-index/pkg-version-py3-none-any.whl">
-ahref_wheels_pattern = re.compile(r"<a\b[^>]*href=[\"'][^\"']*?([^/'\"]+\.whl)[\"']")
+ahref_wheels_pattern = re.compile(
+    r"""<a\b[^>]*href=["'][^"']*?([^/'"#]+\.whl)(?:#[^"']*)?["']"""
+)
 
 
 def run_cmd(
