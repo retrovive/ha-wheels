@@ -81,6 +81,7 @@ jobs:
   resolver:
     needs: prepare
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}

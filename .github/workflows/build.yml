@@ -98,6 +98,7 @@ jobs:
     needs: prepare
     if: ${{ fromJSON(needs.prepare.outputs.matrix).include[0] != null }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -181,12 +182,6 @@ jobs:
             fi
             sleep $((attempt * 5 + RANDOM % 5))
           done
-
-      - name: Report build failure
-        if: failure()
-        run: |
-          echo "fail"
-          exit 1
 
   dispatch-deploy:
     needs: [prepare, build]
