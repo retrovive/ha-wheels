@@ -58,7 +58,7 @@ jobs:
         continue-on-error: ${{ inputs.force == true }}
         run: |
           GH_PAGES_URL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url')
-          WHEELS_JSON_URL="$GH_PAGES_URL/__wheels.json"
+          WHEELS_JSON_URL="${GH_PAGES_URL%/}/__wheels.json"
           mkdir -p ./output
           curl -fsSL $WHEELS_JSON_URL -o ./output/wheels.json
 
@@ -124,3 +124,11 @@ jobs:
         uses: ./.github/actions/workflow-dispatch
         with:
           workflow: smoke-test.yml
+
+  report-failure:
+    needs: [deploy]
+    if: ${{ failure() }}
+    uses: ./.github/workflows/report-failure.yml
+    permissions:
+      actions: read
+      issues: write

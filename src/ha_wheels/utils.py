@@ -1,3 +1,4 @@
+import asyncio
 import os
 import platform
 import re
@@ -158,7 +159,27 @@ def get_target_platform(env=os.environ) -> str:
     return f"linux/{arch}"
 
 
-async def fetch_text(session: ClientSession, url: str) -> str:
-    async with session.get(url) as response:
-        response.raise_for_status()
-        return await response.text()
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+
+async def fetch_text(
+    session: ClientSession, url: str, *, max_attempts: int = 5
+) -> str:
+    for attempt in range(1, max_attempts + 1):
+        async with session.get(url) as response:
+            if (
+                response.status in RETRYABLE_STATUS_CODES
+                and attempt < max_attempts
+            ):
+                retry_after = response.headers.get("Retry-After")
+                delay = (
+                    float(retry_after)
+                    if retry_after and retry_after.isdigit()
+                    else float(2**attempt)
+                )
+                await asyncio.sleep(min(delay, 60.0))
+                continue
+            response.raise_for_status()
+            return await response.text()
+
+    raise RuntimeError(f"Failed to fetch {url}")

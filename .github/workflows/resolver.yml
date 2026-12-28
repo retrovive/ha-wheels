@@ -74,7 +74,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           GH_PAGES_URL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url')
-          CACHED_WHEELS_URL="$GH_PAGES_URL/__wheels"
+          CACHED_WHEELS_URL="${GH_PAGES_URL%/}/__wheels"
 
           echo "url=$CACHED_WHEELS_URL" >> $GITHUB_OUTPUT
 
@@ -138,3 +138,11 @@ jobs:
         with:
           event-type: build
           payload: '{ "artifact-id": "${{ steps.resolver-artifact.outputs.artifact-id }}", "platforms": "${{ matrix.platform }}", "python": "${{ matrix.python }}" }'
+
+  report-failure:
+    needs: [prepare, resolver]
+    if: ${{ failure() }}
+    uses: ./.github/workflows/report-failure.yml
+    permissions:
+      actions: read
+      issues: write

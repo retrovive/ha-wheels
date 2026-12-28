@@ -198,3 +198,11 @@ jobs:
         uses: ./.github/actions/workflow-dispatch
         with:
           workflow: deploy.yml
+
+  report-failure:
+    needs: [prepare, build, dispatch-deploy]
+    if: ${{ failure() }}
+    uses: ./.github/workflows/report-failure.yml
+    permissions:
+      actions: read
+      issues: write

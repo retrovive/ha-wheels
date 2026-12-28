@@ -1,11 +1,16 @@
+import asyncio
 import platform
 import subprocess
 import sys
 import time
+from typing import TYPE_CHECKING, Self, cast
 
 import pytest
 
 from ha_wheels import utils as utils_module
+
+if TYPE_CHECKING:
+    from aiohttp import ClientSession
 
 
 def test_get_target_platform_uses_target_platform_environment(
@@ -87,3 +92,81 @@ def test_run_cmd_prints_output_as_it_arrives(monkeypatch: pytest.MonkeyPatch) ->
     first_write = next(timestamp for text, timestamp in writes if text == "first\n")
     second_write = next(timestamp for text, timestamp in writes if text == "second\n")
     assert second_write - first_write >= 0.2
+
+
+def test_fetch_text_retries_on_transient_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    statuses = [429, 503, 200]
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    class FakeResponse:
+        def __init__(self, status: int) -> None:
+            self.status = status
+            self.headers: dict[str, str] = {"Retry-After": "1"} if status == 429 else {}
+
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            pass
+
+        def raise_for_status(self) -> None:
+            if self.status >= 400:
+                raise RuntimeError(f"HTTP {self.status}")
+
+        async def text(self) -> str:
+            return "ok"
+
+    class FakeSession:
+        def get(self, _url: str) -> FakeResponse:
+            return FakeResponse(statuses.pop(0))
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+
+    result = asyncio.run(
+        utils_module.fetch_text(cast("ClientSession", FakeSession()), "https://example.com")
+    )
+
+    assert result == "ok"
+    assert sleeps == [1.0, 4.0]
+
+
+def test_fetch_text_does_not_retry_on_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    class FakeResponse:
+        def __init__(self) -> None:
+            self.status = 404
+            self.headers: dict[str, str] = {}
+
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            pass
+
+        def raise_for_status(self) -> None:
+            raise RuntimeError("HTTP 404")
+
+        async def text(self) -> str:
+            return ""
+
+    class FakeSession:
+        def get(self, _url: str) -> FakeResponse:
+            return FakeResponse()
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+
+    with pytest.raises(RuntimeError, match="HTTP 404"):
+        asyncio.run(
+            utils_module.fetch_text(cast("ClientSession", FakeSession()), "https://example.com")
+        )
+
+    assert sleeps == []

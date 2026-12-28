@@ -170,3 +170,11 @@ jobs:
               exit 1
             fi
           '
+
+  report-failure:
+    needs: [prepare, smoke-test]
+    if: ${{ failure() }}
+    uses: ./.github/workflows/report-failure.yml
+    permissions:
+      actions: read
+      issues: write

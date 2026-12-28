@@ -116,3 +116,11 @@ jobs:
         with:
           workflow: resolver.yml
           inputs: '{ "ha-version": "${{ steps.release-metadata.outputs.version }}" }'
+
+  report-failure:
+    needs: [check]
+    if: ${{ failure() }}
+    uses: ./.github/workflows/report-failure.yml
+    permissions:
+      actions: read
+      issues: write
